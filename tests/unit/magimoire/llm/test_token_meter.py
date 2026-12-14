@@ -21,35 +21,20 @@ from magimoire.llm.token_meter import (
     ROLE_OVERHEAD,
     TokenMeter,
     advance_measurement,
-    advanceMeasurement,
     commit_surface_tokens,
-    commitSurfaceTokens,
     context_breakdown_projection_definition,
     context_pressure_projection_definition,
-    contextBreakdownProjectionDefinition,
-    contextPressureProjectionDefinition,
     derive_turn_token_usage,
-    deriveTurnTokenUsage,
     estimate_content,
     estimate_message,
     estimate_structural_block,
     estimate_system_message,
     estimate_tools_tokens,
-    estimateContent,
-    estimateMessage,
-    estimateStructuralBlock,
-    estimateSystemMessage,
-    estimateToolsTokens,
     fold_surface_projection,
-    foldSurfaceProjection,
     measurement_projection_definition,
-    measurementProjectionDefinition,
     plan_surface_tokens,
-    planSurfaceTokens,
     price_surface,
-    priceSurface,
     token_usage_projection_definition,
-    tokenUsageProjectionDefinition,
 )
 from magimoire.session.events import SessionEvent
 from magimoire.session.projection_registry import (
@@ -198,16 +183,11 @@ def test_config_and_missing_dependency_errors() -> None:
         reg.dispose()
 
 
-def test_heuristic_estimators_and_aliases() -> None:
+def test_heuristic_estimators() -> None:
     """Token estimation primitives match JS UTF-16 density math and aliases."""
     assert CHARS_PER_TOKEN == 4
     assert BLOCK_OVERHEAD == 4
     assert ROLE_OVERHEAD == 4
-    assert estimateStructuralBlock is estimate_structural_block
-    assert estimateContent is estimate_content
-    assert estimateSystemMessage is estimate_system_message
-    assert estimateMessage is estimate_message
-    assert estimateToolsTokens is estimate_tools_tokens
 
     # Image block strips offloaded flag when estimating structural heuristic
     img_plain = {
@@ -267,9 +247,6 @@ def test_heuristic_estimators_and_aliases() -> None:
 
 def test_surface_fold_and_route_pricing() -> None:
     """Plan/commit surface fold and route-owned attachment pricing work accurately."""
-    assert priceSurface is price_surface
-    assert planSurfaceTokens is plan_surface_tokens
-    assert commitSurfaceTokens is commit_surface_tokens
 
     nodes: list[dict[str, Any]] = []
     session = Session.create("surface-fold")
@@ -376,7 +353,6 @@ def test_surface_fold_and_route_pricing() -> None:
 
 def test_surface_projection_shadow_claim_protocol() -> None:
     """fold_surface_projection handles compaction claims, expiry, and range errors."""
-    assert foldSurfaceProjection is fold_surface_projection
 
     s = Session.create("shadow")
     ev_u = s.append("user/message", _user_event_payload("alpha"), surface_op="append")
@@ -442,9 +418,7 @@ def test_surface_projection_shadow_claim_protocol() -> None:
 
 
 def test_measurement_projection_and_advance_validation() -> None:
-    """measurementProjectionDefinition tracks anchors and sticky invalidSeq."""
-    assert measurementProjectionDefinition is measurement_projection_definition
-    assert advanceMeasurement is advance_measurement
+    """measurement_projection_definition tracks anchors and sticky invalidSeq."""
     assert measurement_projection_definition.key == "tokenMeasurement"
     assert measurement_projection_definition.state_version == 2
     assert measurement_projection_definition.wire is None
@@ -543,9 +517,6 @@ def test_measurement_projection_and_advance_validation() -> None:
 
 def test_token_usage_and_context_pressure_projections() -> None:
     """tokenUsage and contextPressure fold usage, retries, capacity, and compactions."""
-    assert tokenUsageProjectionDefinition is token_usage_projection_definition
-    assert contextPressureProjectionDefinition is context_pressure_projection_definition
-
     assert token_usage_projection_definition.key == "tokenUsage"
     assert token_usage_projection_definition.state_version == 2
     assert token_usage_projection_definition.wire is not None
@@ -744,9 +715,6 @@ def test_token_usage_and_context_pressure_projections() -> None:
 
 def test_context_breakdown_projection() -> None:
     """contextBreakdown tracks surviving systems, tools header, and compaction claims."""
-    assert (
-        contextBreakdownProjectionDefinition is context_breakdown_projection_definition
-    )
     assert context_breakdown_projection_definition.key == "contextBreakdown"
     assert context_breakdown_projection_definition.state_version == 6
     assert context_breakdown_projection_definition.wire is not None
@@ -911,7 +879,6 @@ def test_context_breakdown_projection() -> None:
 
 def test_derive_turn_token_usage() -> None:
     """derive_turn_token_usage aggregates proven attempts and rejects incomplete turns."""
-    assert deriveTurnTokenUsage is derive_turn_token_usage
     s = Session.create("turn-usage")
     e_ts = s.append("turn/start", {"turn": 1})
     e_ss1 = s.append("step/start", {"turn": 1, "step": 1})
@@ -1255,7 +1222,7 @@ async def test_token_meter_service_measure_pressure_offload_and_errors() -> None
     await ctx.flush()
     meter: TokenMeter = ctx.tokenMeter
 
-    assert meter.estimateMessage(
+    assert meter.estimate_message(
         {"role": "user", "content": [{"type": "text", "text": "x"}]}
     ) == (1 + BLOCK_OVERHEAD + ROLE_OVERHEAD)
 

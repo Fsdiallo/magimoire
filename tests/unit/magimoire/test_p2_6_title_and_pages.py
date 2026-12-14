@@ -12,6 +12,7 @@ from animas import Context
 
 from magimoire import create_harness
 from magimoire.action_cards import PersonalizedPageActionCardKind
+from magimoire.llm.service import LlmAdapter
 from magimoire.session.title import AbortSignal, TitleProviderRequest
 from magimoire.session.title_all_prompts import (
     ALL_PROMPTS_PROVIDER_ID,
@@ -32,12 +33,23 @@ async def test_all_prompts_title_provider_refreshes_across_prompts(
     titles_to_return = ["First Prompt Title", "Refined Second Prompt Title"]
     seen_calls: list[dict[str, Any]] = []
 
-    async def _fake_call(**kwargs: Any) -> SimpleNamespace:
-        seen_calls.append(kwargs)
-        text = titles_to_return.pop(0)
-        return SimpleNamespace(finish_reason="stop", tool_calls=[], text=text)
+    class _TitleAdapter(LlmAdapter):
+        async def list_models(self, provider: str) -> list[dict[str, Any]]:
+            return [{"provider": provider, "id": "test-model", "name": "test-model"}]
 
-    ctx.llm.call = _fake_call  # type: ignore[method-assign]
+        async def stream(self, options: dict[str, Any]) -> Any:
+            seen_calls.append(options)
+            text = titles_to_return.pop(0)
+            yield {"type": "block-start", "index": 0, "blockType": "text"}
+            yield {"type": "text-delta", "index": 0, "text": text}
+            yield {
+                "type": "block-end",
+                "index": 0,
+                "block": {"type": "text", "text": text},
+            }
+            yield {"type": "finish", "reason": {"kind": "stop"}}
+
+    ctx.llm.register_adapter(["test-prov"], _TitleAdapter())
     # Unmount default first-prompt provider so opt-in all-prompts provider takes over
     ctx.sessionTitle._registration = None
 
@@ -130,12 +142,23 @@ async def test_all_prompts_title_provider_errors_and_guards(tmp_path: Path) -> N
     with pytest.raises(ValueError, match="non-empty string"):
         AllPromptsTitleProvider(cfg, SimpleNamespace(), provider_id="")
 
-    async def _slow_call(**_kw: Any) -> Any:
-        await asyncio.sleep(0.2)
-        return SimpleNamespace(content=[{"type": "text", "text": "late"}])
+    async def _slow_prepare(
+        config: dict[str, Any], signal: Any = None, configure: Any = None
+    ) -> Any:
+        del signal, configure
+
+        class _Prepared:
+            def __init__(self) -> None:
+                self.config = dict(config)
+
+            async def stream(self, _options: Any) -> Any:
+                await asyncio.sleep(0.2)
+                yield {"type": "finish", "reason": {"kind": "stop"}}
+
+        return _Prepared()
 
     provider = AllPromptsTitleProvider(
-        cfg, SimpleNamespace(call=_slow_call), ALL_PROMPTS_PROVIDER_ID
+        cfg, SimpleNamespace(prepare_call=_slow_prepare), ALL_PROMPTS_PROVIDER_ID
     )
     ctx = create_harness(storage_dir=str(tmp_path / "harness2"))
     await ctx.flush()

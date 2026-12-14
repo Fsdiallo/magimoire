@@ -64,7 +64,7 @@ def _file(name: str = "notes.txt") -> FileAttachmentRef:
 def test_resolve_image_attachment_access_and_handle_formatting() -> None:
     ref = _img()
     assert resolve_image_attachment_access(None, lambda p: p, ref) is None
-    att_none = SimpleNamespace(imageHostPath=lambda _r: None)
+    att_none = SimpleNamespace(image_host_path=lambda _r: None)
     assert resolve_image_attachment_access(att_none, lambda p: p, ref) is None
     att_ok = SimpleNamespace(image_host_path=lambda _r: "/host/img.png")
     assert resolve_image_attachment_access(att_ok, lambda _p: None, ref) is None

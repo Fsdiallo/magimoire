@@ -1,4 +1,4 @@
-# 0027. Python-native typed host capabilities supersede the tytert artifacts
+# D-027 — Python-native typed host capabilities supersede the tytert artifacts
 
 Date: 2026-11-30
 Status: accepted (user decision)

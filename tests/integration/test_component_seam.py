@@ -10,7 +10,7 @@ import pytest
 from animas import Context, FiberState
 
 from magimoire import create_harness
-from magimoire.llm.service import MockLLMProvider
+from magimoire.llm.service import MockLlmAdapter
 from magimoire.session.events import ToolCallData
 
 
@@ -20,7 +20,7 @@ class _MockProviderComponent:
     inject: ClassVar[list[str]] = ["llm"]
 
     def __init__(self, ctx: Context) -> None:
-        ctx.llm.register_provider("mock", MockLLMProvider())
+        ctx.llm.register_adapter(["mock"], MockLlmAdapter())
 
 
 @pytest.mark.asyncio
@@ -107,7 +107,7 @@ async def test_component_seam_full_lifecycle(tmp_path: Path) -> None:
     assert fiber_guard.state == FiberState.ACTIVE
     assert ctx.tools.get("add") is not None
 
-    # 6. Execute custom tool through ToolService pipeline
+    # 6. Execute custom tool through ToolsService pipeline
     add_call = ToolCallData(
         call_id="call-math-1",
         name="add",

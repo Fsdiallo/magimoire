@@ -49,7 +49,6 @@ from magimoire.agent.dispatch import (
 )
 from magimoire.agent.inbox import (
     AgentInbox,
-    ReactLoopInbox,
     inbox_projection_definition,
 )
 from magimoire.agent.model_selection import (
@@ -96,7 +95,6 @@ __all__ = [
     "ModelSelectionProjection",
     "PreStepDecision",
     "ReactLoopAgent",
-    "ReactLoopInbox",
     "RequestErrorAction",
     "ResumeAgentOptions",
     "RuntimeContextProjection",

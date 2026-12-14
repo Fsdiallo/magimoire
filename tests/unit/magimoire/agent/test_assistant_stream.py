@@ -30,12 +30,12 @@ def test_assistant_stream_attempt_lifecycle_commit_and_settlement() -> None:
         lambda frame: frames.append(dict(frame)),
     )
     assert attempt.attempt_id == "s-1:3"
-    assert attempt.attemptId == "s-1:3"
+    assert attempt.attempt_id == "s-1:3"
     assert attempt.ended is False
     assert attempt.finish == {"kind": "stop"}
     assert attempt.usage is None
     assert attempt.replay_state is None
-    assert attempt.replayState is None
+    assert attempt.replay_state is None
 
     attempt.start()
     attempt.push({"type": "text-delta", "index": 0, "text": "Hello "})
@@ -51,7 +51,7 @@ def test_assistant_stream_attempt_lifecycle_commit_and_settlement() -> None:
 
     assert attempt.blocks() == [{"type": "text", "text": "Hello world"}]
     assert attempt.interrupted_blocks() == [{"type": "text", "text": "Hello world"}]
-    assert attempt.interruptedBlocks() == [{"type": "text", "text": "Hello world"}]
+    assert attempt.interrupted_blocks() == [{"type": "text", "text": "Hello world"}]
     assert attempt.usage == {"inputTokens": 4, "outputTokens": 2}
     assert attempt.finish == {"kind": "stop"}
     assert attempt.replay_state == {"response": {"r": 1}}

@@ -965,6 +965,16 @@ def _scripted_adapter(tool: str, holder: dict[str, Any]) -> Any:
             return [{"id": "m1", "name": "M1", "provider": provider}]
 
         async def stream(self, options: Any) -> Any:
+            if options.get("purpose") == "session-title":
+                yield {"type": "block-start", "index": 0, "blockType": "text"}
+                yield {"type": "text-delta", "index": 0, "text": "Goal Title"}
+                yield {
+                    "type": "block-end",
+                    "index": 0,
+                    "block": {"type": "text", "text": "Goal Title"},
+                }
+                yield {"type": "finish", "reason": {"kind": "stop"}}
+                return
             self.calls += 1
             if self.calls == 1:
                 yield {"type": "block-start", "index": 0, "blockType": "tool-call"}

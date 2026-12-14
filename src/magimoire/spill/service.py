@@ -86,18 +86,18 @@ class SpillRef(TypedDict):
 class SpillStore(Service):
     """Abstract spill storage service.
 
-    Subclass, implement :meth:`saveText`, and register as a component — it
+    Subclass, implement :meth:`save_text`, and register as a component — it
     registers as ``ctx.spillStore`` (one implementation per context; loading
     a second fails loud).
 
     Semantics every implementation must honor:
 
-    - :meth:`saveText` persists the full ``content`` verbatim and returns an
+    - :meth:`save_text` persists the full ``content`` verbatim and returns an
       opaque locator, exact byte length, and model-facing retrieval guidance.
     - Storage is scoped by the request's ``owner`` session; the backend chooses
       a private location and a collision-free name derived from — never equal
       to — the caller's ``suggestedName``.
-    - :meth:`saveText` rejects on a real storage failure (permissions,
+    - :meth:`save_text` rejects on a real storage failure (permissions,
       ENOSPC, backend unavailable); the caller decides how to degrade.
     """
 
@@ -106,7 +106,7 @@ class SpillStore(Service):
             raise RuntimeError("spillStore service already registered")
         super().__init__(ctx, "spillStore")
 
-    async def saveText(self, input: SaveTextSpill) -> SpillRef:
+    async def save_text(self, input: SaveTextSpill) -> SpillRef:
         """Persist ``input.content`` to a session-scoped spill artifact.
 
         Args:

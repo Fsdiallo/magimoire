@@ -15,14 +15,14 @@ from animas import Context
 
 from magimoire import create_harness as real_create_harness
 from magimoire.agent.cancellation import AbortSignal
-from magimoire.llm.service import LLMService, MockLLMProvider
+from magimoire.llm.service import LLMService, MockLlmAdapter
 from magimoire.session.events import EventType
 from magimoire.session.service import SessionService
 from magimoire.subagent.manager import SubagentManager
 from magimoire.subagent.service import SubagentService
 from magimoire.subagent.types import SubagentSpec, SubagentState
 from magimoire.tools.schema import define_tool
-from magimoire.tools.service import ToolService
+from magimoire.tools.service import ToolsService
 
 
 class MockTurn:
@@ -123,7 +123,7 @@ def parent_ctx(tmp_path: Path) -> Context:
     ctx = Context()
     ctx.workspace_dir = tmp_path
     SessionService(ctx, {"base_storage_dir": tmp_path / "sessions"})
-    tools = ToolService(ctx)
+    tools = ToolsService(ctx)
     tools.register(
         define_tool(
             name="read_file", description="", parameters={}, execute=AsyncMock()
@@ -463,12 +463,11 @@ async def test_subagent_terminate_running_task_and_missing_record(
 async def test_child_ctx_bundle_built_copies_providers_and_persists(
     parent_ctx: Context, tmp_path: Path
 ) -> None:
-    """Child ctx comes from the bundle and inherits providers and tools."""
-    mock_provider = MockLLMProvider()
-    alt_provider = MockLLMProvider()
-    parent_ctx.llm.register_provider("mock", mock_provider)
-    parent_ctx.llm.register_provider("alt", alt_provider)
-    parent_ctx.llm.set_active_provider("alt")
+    """Child ctx comes from the bundle and inherits adapter routes and tools."""
+    mock_adapter = MockLlmAdapter()
+    alt_adapter = MockLlmAdapter()
+    parent_ctx.llm.register_adapter(["mock"], mock_adapter)
+    parent_ctx.llm.register_adapter(["alt"], alt_adapter)
     # A custom parent tool must be copied where the child bundle does not
     # already mount that name; this covers both the copy and the skip.
     parent_ctx.tools.register(
@@ -530,9 +529,9 @@ async def test_child_ctx_bundle_built_copies_providers_and_persists(
     assert len(captured) == 1
     child_ctx = captured[0]
 
-    # Providers copied through the public seams; active provider preserved.
-    assert set(child_ctx.llm.providers) == {"mock", "alt"}
-    assert child_ctx.llm.active_provider is alt_provider
+    # Adapter routes copied through the public seam, by reference.
+    assert {p["id"] for p in child_ctx.llm.list_providers()} == {"mock", "alt"}
+    assert child_ctx.llm._adapters["alt"].adapter is alt_adapter
 
     # The bundle mounts the base tool set; the allowed set filters copied
     # parent tools and restricts the child's own scope, and the delegation
@@ -558,8 +557,8 @@ async def test_child_ctx_bundle_built_copies_providers_and_persists(
 async def test_child_with_parent_llm_without_providers(
     parent_ctx: Context, tmp_path: Path
 ) -> None:
-    """A parent LLM with no providers yields a child LLM with none either."""
-    assert parent_ctx.llm.providers == {}
+    """A parent LLM with no adapter routes yields a child LLM with none either."""
+    assert parent_ctx.llm.list_providers() == []
 
     manager = SubagentManager(parent_ctx, {"subsessions_dir": tmp_path / "subsessions"})
     captured: list[Context] = []
@@ -572,8 +571,7 @@ async def test_child_with_parent_llm_without_providers(
         )
     assert recs[0].state == SubagentState.COMPLETED
     assert len(captured) == 1
-    assert captured[0].llm.providers == {}
-    assert captured[0].llm.active_provider is None
+    assert captured[0].llm.list_providers() == []
 
 
 @pytest.mark.asyncio
@@ -789,12 +787,12 @@ async def test_subagent_tools_registered_and_callable(tmp_path: Any) -> None:
 async def test_delegate_tool_starts_child(tmp_path: Any) -> None:
     from magimoire import create_harness
     from magimoire.agent.cancellation import AbortSignal
-    from magimoire.llm.service import MockLLMProvider
+    from magimoire.llm.service import MockLlmAdapter
 
     ctx = create_harness(storage_dir=tmp_path / "delegate")
     await ctx.flush()
-    ctx.llm.register_provider("mock", MockLLMProvider())
-    ctx.llm.set_active_provider("mock")
+
+    ctx.llm.register_adapter(["mock"], MockLlmAdapter())
     session = ctx.sessions.create("delegate-session")
     agent = type("Agent", (), {"id": "root", "session": session})()
     batch = await ctx.tools.execute(
@@ -833,7 +831,7 @@ def test_service_guards(tmp_path: Any) -> None:
     service = SubagentService(ctx)
     with pytest.raises(SubagentError, match="no subagent provider"):
         asyncio.run(
-            service.startActivation(
+            service.start_activation(
                 SubagentSpec(role="worker", prompt="go"), provider="missing"
             )
         )

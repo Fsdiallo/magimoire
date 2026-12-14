@@ -1,4 +1,4 @@
-# ADR 0009: Centralized Approval Service and Serialization Mutex
+# D-009 — Centralized Approval Service and Serialization Mutex
 
 ## Status
 Accepted

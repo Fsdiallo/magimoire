@@ -199,9 +199,3 @@ def error_chain(value: Any) -> str:
             active_path.discard(current_id)
 
     return _render(value)
-
-
-isHarnessError = is_harness_error
-isContextWindowExceededError = is_context_window_exceeded_error
-isQuotaExceededError = is_quota_exceeded_error
-errorChain = error_chain

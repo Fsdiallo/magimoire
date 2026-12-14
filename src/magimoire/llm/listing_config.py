@@ -61,8 +61,6 @@ def resolve_listing_timing(
     }
 
 
-resolveListingTiming = resolve_listing_timing
-
 __all__ = [
     "DEFAULT_MODELS_MAX_AGE_MS",
     "DEFAULT_MODELS_TIMEOUT_MS",
@@ -70,6 +68,5 @@ __all__ = [
     "ListingSettings",
     "ListingTiming",
     "ModelListingOptions",
-    "resolveListingTiming",
     "resolve_listing_timing",
 ]

@@ -202,7 +202,3 @@ def normalize_llm_failure(value: Any) -> LlmFailure:
 
     code = value.code if isinstance(value, HarnessError) else "UNKNOWN"
     return deep_freeze({"message": _error_message(value), "code": code})  # type: ignore[return-value]
-
-
-assertUsableApiKey = assert_usable_api_key
-normalizeLlmFailure = normalize_llm_failure

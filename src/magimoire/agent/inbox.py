@@ -243,6 +243,3 @@ class AgentInbox:
         for message in event.payload["inserted"]:
             self._dispatch.emit("agent/inbox/inserted", {"message": message})
         return removed
-
-
-ReactLoopInbox = AgentInbox

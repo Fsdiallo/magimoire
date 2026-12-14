@@ -27,7 +27,7 @@ from magimoire.tools.contracts import (
     ToolBatchExecutionError,
 )
 from magimoire.tools.native_executor import apply as apply_native_executor
-from magimoire.tools.service import ToolService
+from magimoire.tools.service import ToolsService
 
 
 class _StubAdapter(LlmAdapter):
@@ -66,7 +66,7 @@ async def _mount_runtime(
 ) -> tuple[Context, _StubAdapter, Any, Any]:
     ctx = Context()
     ctx.use(SystemPromptService, {"include_identity": True, "persona_prefix": "PRE"})
-    ctx.use(ToolService)
+    ctx.use(ToolsService)
     ctx.use(apply_native_executor)
     ctx.use(LLMService)
     ctx.use(SessionProjectionRegistry)
@@ -679,7 +679,7 @@ async def test_react_loop_stream_settlement_replay_state_and_errors(
 
     ctx = Context()
     ctx.use(SystemPromptService, {"include_identity": True, "persona_prefix": "PRE"})
-    ctx.use(ToolService)
+    ctx.use(ToolsService)
     ctx.use(apply_native_executor)
     ctx.use(LLMService)
     ctx.use(SessionProjectionRegistry)

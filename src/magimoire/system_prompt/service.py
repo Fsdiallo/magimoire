@@ -146,9 +146,6 @@ class SystemPromptConfig(TypedDict, total=False):
     tool_order: list[str]
 
 
-Config = SystemPromptConfig
-
-
 class AssembleContext(TypedDict, total=False):
     """Per-assembly context passed through system prompt assembly."""
 
@@ -842,15 +839,3 @@ class SystemPromptService(Service):
             ctx_arg["_async_legacy"] = resolved_async
         assembly = await self.assemble(ctx_arg)
         return render_prompt(assembly)
-
-    getSectionOrder = get_section_order
-    getContextOrder = get_context_order
-    suppressRuntimeContext = suppress_runtime_context
-    refreshContext = refresh_context
-
-
-SystemPrompt = SystemPromptService
-renderPrompt = render_prompt
-renderContextSnapshot = render_context_snapshot
-renderContextSections = render_context_sections
-joinContextSections = join_context_sections

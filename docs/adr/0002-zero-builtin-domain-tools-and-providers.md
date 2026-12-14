@@ -1,4 +1,4 @@
-# 0002. Zero Built-in Domain Tools and Providers in Core Runtime
+# D-002 — Zero Built-in Domain Tools and Providers in Core Runtime
 
 Date: 2026-11-07
 Status: **superseded** by [ADR 0022](0022-supersede-zero-builtin-domain-tools-base-bundle-in-harness.md)

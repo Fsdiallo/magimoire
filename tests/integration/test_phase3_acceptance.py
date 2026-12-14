@@ -1238,21 +1238,19 @@ class _AcceptOkAdapter(LlmAdapter):
         return [{"id": "m1", "name": "M1", "provider": provider}]
 
     async def stream(self, options: dict[str, Any]):
-        del options
+        if options.get("purpose") == "session-title":
+            await asyncio.sleep(0.08)
+            text = "Async CLI Title"
+        else:
+            text = "CLI headless ok."
         yield {"type": "block-start", "index": 0, "blockType": "text"}
-        yield {"type": "text-delta", "index": 0, "text": "CLI headless ok."}
+        yield {"type": "text-delta", "index": 0, "text": text}
         yield {
             "type": "block-end",
             "index": 0,
-            "block": {"type": "text", "text": "CLI headless ok."},
+            "block": {"type": "text", "text": text},
         }
         yield {"type": "finish", "reason": {"kind": "stop"}}
-
-class _SlowTitleProvider:
-    async def generate(self, messages, tools=None, system_prompt=None, **kwargs):
-        del messages, tools, system_prompt, kwargs
-        await asyncio.sleep(0.08)
-        return ModelResponse(text="Async CLI Title")
 
 class _AcceptErrAdapter(LlmAdapter):
     async def list_models(self, provider: str) -> list[dict[str, Any]]:
@@ -1267,7 +1265,6 @@ class OkPlugin:
     inject: ClassVar[list[str]] = ["llm"]
     def __init__(self, ctx: Any) -> None:
         ctx.llm.register_adapter(["okcli"], _AcceptOkAdapter())
-        ctx.llm.register_provider("okcli", _SlowTitleProvider())
 
 class ErrPlugin:
     inject: ClassVar[list[str]] = ["llm"]

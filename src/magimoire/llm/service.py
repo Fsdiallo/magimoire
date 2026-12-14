@@ -1,13 +1,10 @@
 """LLMService (ctx.llm): adapter registry and streaming waterfall seam.
 
-Provides the dual-surface LLM runtime for Magimoire:
-1. Adapter registry, configurable-provider directory, draft model discovery,
-   exact-model metadata & call-config resolution, one-shot prepared calls,
-   durable file/image/tool-update projections, and terminal failure framing
-   around the ``llm/stream`` waterfall.
-2. Legacy provider compatibility layer (``LLMProvider``, ``MockLLMProvider``,
-   ``NoProviderError``, ``register_provider``, ``call``) retained for existing
-   callers until downstream loops migrate.
+Provides the LLM runtime for Magimoire: adapter registry,
+configurable-provider directory, draft model discovery, exact-model
+metadata & call-config resolution, one-shot prepared calls, durable
+file/image/tool-update projections, and terminal failure framing around
+the ``llm/stream`` waterfall. See ADR 0028 (legacy provider layer removed).
 """
 
 from __future__ import annotations
@@ -18,7 +15,7 @@ import inspect
 import os
 from collections.abc import AsyncIterator, Awaitable, Callable, Mapping, Sequence
 from dataclasses import dataclass
-from typing import Any, Protocol, cast, overload
+from typing import Any, cast
 
 from animas import Context, Service
 from animas.events import Disposer
@@ -27,7 +24,6 @@ from magimoire.agent.cancellation import AbortError, AbortSignal
 from magimoire.llm.adapter_failure import (
     LlmError,
     assert_usable_api_key,
-    assertUsableApiKey,
     normalize_llm_failure,
 )
 from magimoire.llm.call_config import (
@@ -46,8 +42,7 @@ from magimoire.llm.content import (
 )
 from magimoire.llm.error import RemoteError
 from magimoire.llm.message import freeze_message
-from magimoire.llm.retry_policy import resolve_retry_policy
-from magimoire.llm.slug import parse_model_slug
+from magimoire.llm.retry_policy import RetryPolicy, resolve_retry_policy
 from magimoire.llm.types import (
     FileAttachmentRef,
     GenerateOptions,
@@ -62,7 +57,6 @@ from magimoire.llm.types import (
     LlmModelInfo,
     LlmProviderInfo,
     LlmResolvedModelInfo,
-    ModelChunk,
     ModelModality,
     ModelResponse,
     RequestMessage,
@@ -77,120 +71,6 @@ from magimoire.llm.values import (
     is_safe_integer,
 )
 from magimoire.session.events import ToolCallData
-
-
-class NoProviderError(RuntimeError):
-    """Raised when a legacy LLM call is attempted without an active provider."""
-
-
-class LLMProvider(Protocol):
-    """Legacy protocol implemented by Phase 2 model provider plugins."""
-
-    async def generate(
-        self,
-        messages: list[dict[str, Any]],
-        tools: list[dict[str, Any]] | None = None,
-        system_prompt: str | None = None,
-        **kwargs: Any,
-    ) -> ModelResponse:
-        """Generates a complete response from the underlying model."""
-        ...  # pragma: no cover
-
-    def stream(
-        self,
-        messages: list[dict[str, Any]],
-        tools: list[dict[str, Any]] | None = None,
-        system_prompt: str | None = None,
-        signal: AbortSignal | None = None,
-        **kwargs: Any,
-    ) -> AsyncIterator[ModelChunk]:
-        """Streams response chunks from the underlying model."""
-        ...  # pragma: no cover
-
-
-class MockLLMProvider:
-    """Deterministic scriptable mock provider for offline tests and development."""
-
-    def __init__(
-        self,
-        responses: list[ModelResponse] | None = None,
-        *,
-        default_model: str = "mock",
-    ) -> None:
-        """Initialize MockLLMProvider with an optional queue of responses."""
-        self.responses: list[ModelResponse] = responses or []
-        self.call_history: list[dict[str, Any]] = []
-        self.default_model = default_model
-
-    def queue_response(
-        self,
-        text: str = "",
-        tool_calls: list[ToolCallData] | None = None,
-        usage: UsageData | None = None,
-    ) -> None:
-        """Queue a mock response to be yielded by ``generate``."""
-        self.responses.append(
-            ModelResponse(
-                text=text,
-                tool_calls=tool_calls or [],
-                finish_reason="tool_calls" if tool_calls else "stop",
-                usage=usage or UsageData(),
-            )
-        )
-
-    async def generate(
-        self,
-        messages: list[dict[str, Any]],
-        tools: list[dict[str, Any]] | None = None,
-        system_prompt: str | None = None,
-        **kwargs: Any,
-    ) -> ModelResponse:
-        """Yield the next queued response or a fallback default response."""
-        self.call_history.append(
-            {
-                "messages": messages,
-                "tools": tools,
-                "system_prompt": system_prompt,
-                "kwargs": kwargs,
-            }
-        )
-        if self.responses:
-            return self.responses.pop(0)
-        return ModelResponse(text="Default mock response", tool_calls=[])
-
-    async def stream(
-        self,
-        messages: list[dict[str, Any]],
-        tools: list[dict[str, Any]] | None = None,
-        system_prompt: str | None = None,
-        signal: AbortSignal | None = None,
-        **kwargs: Any,
-    ) -> AsyncIterator[ModelChunk]:
-        """Yield mock response chunks as a stream."""
-        resp = await self.generate(messages, tools, system_prompt, **kwargs)
-        if signal and signal.is_aborted:
-            raise AbortError("Operation was aborted.")
-        if resp.text:
-            yield ModelChunk(
-                text=resp.text,
-                tool_calls=[],
-                finish_reason=None if resp.tool_calls else resp.finish_reason,
-                usage=resp.usage,
-            )
-        if resp.tool_calls:
-            yield ModelChunk(
-                text="",
-                tool_calls=resp.tool_calls,
-                finish_reason=resp.finish_reason,
-                usage=resp.usage,
-            )
-        if not resp.text and not resp.tool_calls:
-            yield ModelChunk(
-                text="",
-                tool_calls=[],
-                finish_reason=resp.finish_reason,
-                usage=resp.usage,
-            )
 
 
 @dataclass(frozen=True)
@@ -208,7 +88,9 @@ class LlmAdapter:
         """Describe one provider route owned by this adapter."""
         return {"id": provider, "name": provider}
 
-    def provider_retry_policy(self, provider: str) -> dict[str, Any] | None:
+    def provider_retry_policy(
+        self, provider: str
+    ) -> RetryPolicy | Mapping[str, Any] | None:
         """Return the provider-owned retry policy for *provider*, or None."""
         del provider
         return None
@@ -257,7 +139,7 @@ class LlmAdapter:
     ) -> PreparedAdapterCall:
         """Bind exact model metadata and stream dispatch to one generation."""
         resolved_model = await _call_adapter_async(
-            self, "resolve_model", "resolveModel", provider, model, signal=signal
+            self, "resolve_model", provider, model, signal=signal
         )
         return PreparedAdapterCall(
             model=resolved_model,
@@ -271,25 +153,124 @@ class LlmAdapter:
 
 
 class MockLlmAdapter(LlmAdapter):
-    """Deterministic offline adapter for the unified (pi-ai style) driver.
+    """Deterministic offline adapter with a scriptable response queue.
 
-    Mirrors :class:`MockLLMProvider` output ("Default mock response") so the
-    CLI fallback works on the new driver as it did on the retired legacy loop.
+    The single mock adapter (ADR 0028): ``queue_response`` scripts the next
+    streamed response; with an empty queue every call streams the default
+    "Default mock response" text. ``call_history`` records each dispatched
+    request in the legacy record shape (messages/tools/system_prompt/kwargs).
     """
+
+    def __init__(
+        self,
+        responses: list[ModelResponse] | None = None,
+        *,
+        default_model: str = "mock",
+    ) -> None:
+        """Initialize with an optional queue of responses to stream in order."""
+        self.responses: list[ModelResponse] = list(responses or [])
+        self.call_history: list[dict[str, Any]] = []
+        self.default_model = default_model
+
+    def queue_response(
+        self,
+        text: str = "",
+        tool_calls: list[ToolCallData] | None = None,
+        usage: UsageData | None = None,
+    ) -> None:
+        """Queue one response for the next streamed call."""
+        self.responses.append(
+            ModelResponse(
+                text=text,
+                tool_calls=tool_calls or [],
+                finish_reason="tool_calls" if tool_calls else "stop",
+                usage=usage or UsageData(),
+            )
+        )
 
     async def list_models(self, provider: str) -> list[LlmModelInfo]:
         return [{"provider": provider, "id": "mock", "name": "mock"}]
 
     async def stream(self, options: GenerateOptions) -> AsyncIterator[StreamChunk]:
-        text = "Default mock response"
-        yield {"type": "block-start", "index": 0, "blockType": "text"}
-        yield {"type": "text-delta", "index": 0, "text": text}
-        yield {
-            "type": "block-end",
-            "index": 0,
-            "block": {"type": "text", "text": text},
-        }
-        yield {"type": "finish", "reason": {"kind": "stop"}}
+        """Stream the next queued response (or the default) as parity chunks."""
+        if options.get("purpose") == "session-title":
+            # Auxiliary title calls never consume the deterministic queue
+            # (same rule as ScriptedLlmAdapter): queued responses script
+            # main-loop turns only, and title work must not race them.
+            yield {"type": "block-start", "index": 0, "blockType": "text"}
+            yield {"type": "text-delta", "index": 0, "text": "Default mock response"}
+            yield {
+                "type": "block-end",
+                "index": 0,
+                "block": {"type": "text", "text": "Default mock response"},
+            }
+            yield {"type": "finish", "reason": {"kind": "stop"}}
+            return
+        self.call_history.append(
+            {
+                "messages": options.get("messages"),
+                "tools": options.get("tools"),
+                "system_prompt": options.get("system"),
+                "kwargs": {
+                    key: value
+                    for key, value in options.items()
+                    if key not in ("messages", "tools", "system", "signal")
+                },
+            }
+        )
+        resp = (
+            self.responses.pop(0)
+            if self.responses
+            else ModelResponse(text="Default mock response", tool_calls=[])
+        )
+        signal = options.get("signal")
+        if signal is not None:
+            signal.throw_if_aborted()
+        index = 0
+        if resp.text:
+            yield {"type": "block-start", "index": index, "blockType": "text"}
+            yield {"type": "text-delta", "index": index, "text": resp.text}
+            yield {
+                "type": "block-end",
+                "index": index,
+                "block": {"type": "text", "text": resp.text},
+            }
+            index += 1
+        for tool_call in resp.tool_calls:
+            yield {"type": "block-start", "index": index, "blockType": "tool-call"}
+            yield {
+                "type": "block-end",
+                "index": index,
+                "block": {
+                    "type": "tool-call",
+                    "id": tool_call.call_id,
+                    "name": tool_call.name,
+                    "arguments": tool_call.arguments,
+                },
+            }
+            index += 1
+        usage = resp.usage
+        if (
+            usage.prompt_tokens
+            or usage.completion_tokens
+            or usage.total_tokens
+            or usage.reasoning_tokens
+        ):
+            yield {
+                "type": "usage",
+                "usage": {
+                    "inputTokens": usage.prompt_tokens,
+                    "outputTokens": usage.completion_tokens,
+                    "totalTokens": usage.total_tokens,
+                    "reasoningTokens": usage.reasoning_tokens,
+                },
+            }
+        kind = {
+            "stop": "stop",
+            "tool_calls": "tool-calls",
+            "max_tokens": "max-tokens",
+        }.get(resp.finish_reason, resp.finish_reason)
+        yield {"type": "finish", "reason": {"kind": kind}}
 
 
 @dataclass(frozen=True)
@@ -297,38 +278,13 @@ class PreparedLlmCall:
     """One model call whose config and adapter registration resolved together."""
 
     config: LlmCallConfig
-    retry_policy: dict[str, Any]
+    retry_policy: RetryPolicy
     adapter_defaults: LlmCallConfigAdapterDefaults
     _dispatch_stream: Callable[[GenerateOptions], AsyncIterator[StreamChunk]]
     context: LlmModelContext | None = None
     input_modalities: Sequence[ModelModality] | None = None
     system_prompt_update: SystemPromptUpdate | None = None
     tool_update: ToolUpdate | None = None
-
-    @property
-    def retryPolicy(self) -> dict[str, Any]:
-        """CamelCase alias for ``retry_policy``."""
-        return self.retry_policy
-
-    @property
-    def adapterDefaults(self) -> LlmCallConfigAdapterDefaults:
-        """CamelCase alias for ``adapter_defaults``."""
-        return self.adapter_defaults
-
-    @property
-    def inputModalities(self) -> Sequence[ModelModality] | None:
-        """CamelCase alias for ``input_modalities``."""
-        return self.input_modalities
-
-    @property
-    def systemPromptUpdate(self) -> SystemPromptUpdate | None:
-        """CamelCase alias for ``system_prompt_update``."""
-        return self.system_prompt_update
-
-    @property
-    def toolUpdate(self) -> ToolUpdate | None:
-        """CamelCase alias for ``tool_update``."""
-        return self.tool_update
 
     def stream(self, options: GenerateOptions) -> AsyncIterator[StreamChunk]:
         """Dispatch this prepared call through its captured registration once."""
@@ -379,7 +335,7 @@ class DirectoryRegistrationHandle:
 class _AdapterRegistration:
     adapter: Any
     provider: LlmProviderInfo
-    retry_policy: dict[str, Any]
+    retry_policy: RetryPolicy
 
 
 @dataclass(frozen=True)
@@ -404,21 +360,13 @@ _BASE_ADAPTER_METHODS: dict[str, Any] = {
 }
 
 
-def _resolve_adapter_callable(
-    adapter: Any, snake_name: str, camel_name: str
-) -> Callable[..., Any]:
-    """Select an adapter override whether implemented in snake_case or camelCase."""
-    base_fn = _BASE_ADAPTER_METHODS[snake_name]
-    adapter_type = type(adapter)
+def _resolve_adapter_callable(adapter: Any, snake_name: str) -> Callable[..., Any]:
+    """Select an adapter's snake_case hook, falling back to the base method."""
     snake_fn = getattr(adapter, snake_name, None)
-    if callable(snake_fn) and getattr(adapter_type, snake_name, None) is not base_fn:
-        return cast(Callable[..., Any], snake_fn)
-    camel_fn = getattr(adapter, camel_name, None)
-    if callable(camel_fn):
-        return cast(Callable[..., Any], camel_fn)
     if callable(snake_fn):
         return cast(Callable[..., Any], snake_fn)
-    return cast(Callable[..., Any], base_fn.__get__(adapter, adapter_type))
+    base_fn = _BASE_ADAPTER_METHODS[snake_name]
+    return cast(Callable[..., Any], base_fn.__get__(adapter, type(adapter)))
 
 
 def _invoke_with_optional_signal(
@@ -449,22 +397,19 @@ def _invoke_with_optional_signal(
     return fn(*args)
 
 
-def _call_adapter_sync(
-    adapter: Any, snake_name: str, camel_name: str, *args: Any
-) -> Any:
+def _call_adapter_sync(adapter: Any, snake_name: str, *args: Any) -> Any:
     """Invoke a synchronous adapter hook cleanly."""
-    return _resolve_adapter_callable(adapter, snake_name, camel_name)(*args)
+    return _resolve_adapter_callable(adapter, snake_name)(*args)
 
 
 async def _call_adapter_async(
     adapter: Any,
     snake_name: str,
-    camel_name: str,
     *args: Any,
     signal: AbortSignal | None = None,
 ) -> Any:
     """Invoke an async (or sync-returning) adapter hook cleanly."""
-    fn = _resolve_adapter_callable(adapter, snake_name, camel_name)
+    fn = _resolve_adapter_callable(adapter, snake_name)
     res = _invoke_with_optional_signal(fn, *args, signal=signal)
     if inspect.isawaitable(res):
         return await res
@@ -576,12 +521,7 @@ class LLMService(Service):
             ],
         ] = {}
         self._listener_tasks: set[asyncio.Task[Any]] = set()
-        self._providers: dict[str, LLMProvider] = {}
-        self._active_provider_name: str | None = None
-
-        provider = (config or {}).get("provider")
-        if provider is not None:
-            self.register_provider("default", provider)
+        del config
 
         if os.environ.get("MAGITECH_MOCK", "").strip().lower() in {
             "1",
@@ -593,99 +533,7 @@ class LLMService(Service):
             self._adapters[reg.provider["id"]] = reg
 
     # ------------------------------------------------------------------
-    # Legacy Phase 2 provider API (retained during incremental migration)
-    # ------------------------------------------------------------------
-
-    def register_provider(self, name: str, provider: LLMProvider) -> Disposer:
-        """Register a named legacy model provider component."""
-        self._providers[name] = provider
-        if self._active_provider_name is None:
-            self._active_provider_name = name
-
-        def _unregister() -> None:
-            if name in self._providers:
-                del self._providers[name]
-                if self._active_provider_name == name:
-                    self._active_provider_name = (
-                        next(iter(self._providers.keys())) if self._providers else None
-                    )
-
-        self.ctx.effect(lambda: _unregister)
-        return _unregister
-
-    def get_provider(self, name: str) -> LLMProvider | None:
-        """Retrieve a registered legacy provider by name."""
-        return self._providers.get(name)
-
-    def set_active_provider(self, name: str) -> None:
-        """Set the active legacy provider by name."""
-        if name not in self._providers:
-            raise KeyError(
-                f"Provider '{name}' is not registered. "
-                f"Available providers: {list(self._providers.keys())}"
-            )
-        self._active_provider_name = name
-
-    @property
-    def active_provider(self) -> LLMProvider | None:
-        """Return the currently active legacy LLMProvider instance or None."""
-        if self._active_provider_name is not None:
-            return self._providers.get(self._active_provider_name)
-        return None
-
-    @property
-    def providers(self) -> dict[str, LLMProvider]:
-        """Return a mapping of all registered legacy providers."""
-        return dict(self._providers)
-
-    async def call(
-        self,
-        messages: list[dict[str, Any]],
-        tools: list[dict[str, Any]] | None = None,
-        system_prompt: str | None = None,
-        model: str | None = None,
-        **kwargs: Any,
-    ) -> ModelResponse:
-        """Execute a legacy model call through the ``llm/call`` waterfall."""
-        provider_name, _ = parse_model_slug(model or "")
-        target_provider: LLMProvider | None = None
-
-        if provider_name and provider_name in self._providers:
-            target_provider = self._providers[provider_name]
-        elif self.active_provider is not None:
-            target_provider = self.active_provider
-
-        if target_provider is None:
-            raise NoProviderError(
-                "No active LLM provider component registered. Please install or "
-                "configure a provider component (e.g. 'magi component install "
-                "openrouter') or specify one in your profile.yaml."
-            )
-
-        async def _call_provider(
-            msgs: list[dict[str, Any]],
-            tls: list[dict[str, Any]] | None,
-            sys_p: str | None,
-        ) -> ModelResponse:
-            return await target_provider.generate(
-                messages=msgs,
-                tools=tls,
-                system_prompt=sys_p,
-                model=model,
-                **kwargs,
-            )
-
-        response: ModelResponse = await self.ctx.waterfall(
-            "llm/call",
-            messages,
-            tools,
-            system_prompt,
-            default_handler=_call_provider,
-        )
-        return response
-
-    # ------------------------------------------------------------------
-    # Parity LlmRuntime adapter registry, discovery, metadata & streaming
+    # Adapter registry, discovery, metadata & streaming
     # ------------------------------------------------------------------
 
     def _warn_listener_failure(self, event: str, error: Any) -> None:
@@ -760,9 +608,7 @@ class LLMService(Service):
                     f'an adapter for provider "{provider}" is already registered',
                     "DUPLICATE_ADAPTER",
                 )
-            info = _call_adapter_sync(
-                adapter, "provider_info", "providerInfo", provider
-            )
+            info = _call_adapter_sync(adapter, "provider_info", provider)
             if (
                 not isinstance(info, Mapping)
                 or not isinstance(info.get("id"), str)
@@ -776,15 +622,9 @@ class LLMService(Service):
                     "INVALID_ADAPTER",
                 )
             unique.add(provider)
-            raw_policy = _call_adapter_sync(
-                adapter, "provider_retry_policy", "providerRetryPolicy", provider
-            )
-            retry_policy = (
-                raw_policy
-                if raw_policy is not None
-                else resolve_retry_policy(
-                    None, f'llm: provider "{provider}" retryPolicy'
-                )
+            raw_policy = _call_adapter_sync(adapter, "provider_retry_policy", provider)
+            retry_policy = resolve_retry_policy(
+                raw_policy, f'llm: provider "{provider}" retryPolicy'
             )
             registrations.append(
                 _AdapterRegistration(
@@ -810,10 +650,17 @@ class LLMService(Service):
         self._emit_adapters_updated()
 
     def register_adapter(
-        self, providers: Sequence[str], adapter: Any
+        self, providers: Sequence[str], adapter: Any, *, replace: bool = False
     ) -> AdapterRegistrationHandle:
-        """Register an adapter for *providers* (all-or-nothing, fiber-scoped)."""
-        owned: set[str] = set()
+        """Register an adapter for *providers* (all-or-nothing, fiber-scoped).
+
+        With ``replace=True``, providers that already have a route are
+        atomically swapped to the new adapter (used by the CLI script
+        seam to let a scripted adapter supersede the pre-registered mock).
+        """
+        owned: set[str] = {
+            provider for provider in providers if replace and provider in self._adapters
+        }
         released = False
 
         def _setup() -> Callable[[], None]:
@@ -847,6 +694,11 @@ class LLMService(Service):
             )
 
         return AdapterRegistrationHandle(_sync_dispose(dispose), _replace)
+
+    def adapter_for(self, provider: str) -> Any | None:
+        """The adapter currently serving *provider*, or ``None`` if unregistered."""
+        registration = self._adapters.get(provider)
+        return registration.adapter if registration is not None else None
 
     def list_providers(self) -> list[LlmProviderInfo]:
         """Describe provider routes with a registered adapter in order."""
@@ -1037,7 +889,7 @@ class LLMService(Service):
                 cause=err,
             ) from err
 
-    def provider_retry_policy(self, provider: str) -> dict[str, Any]:
+    def provider_retry_policy(self, provider: str) -> RetryPolicy:
         """Resolve the retry policy captured when *provider* was registered."""
         return self._registration(provider).retry_policy
 
@@ -1053,7 +905,6 @@ class LLMService(Service):
             _call_adapter_sync(
                 reg.adapter,
                 "image_request_pricing",
-                "imageRequestPricing",
                 provider,
                 model,
             ),
@@ -1072,7 +923,6 @@ class LLMService(Service):
             _call_adapter_sync(
                 reg.adapter,
                 "image_request_target",
-                "imageRequestTarget",
                 provider,
                 model,
                 image,
@@ -1083,9 +933,7 @@ class LLMService(Service):
         host_path: str | None = None
         attachments = self.ctx.get("attachments", None, strict=False)
         if attachments is not None:
-            resolver = getattr(attachments, "file_host_path", None) or getattr(
-                attachments, "fileHostPath", None
-            )
+            resolver = getattr(attachments, "file_host_path", None)
             if callable(resolver):
                 try:
                     host_path = resolver(ref)
@@ -1097,9 +945,7 @@ class LLMService(Service):
         fs = self.ctx.get("fs", None, strict=False)
         if fs is None:
             return None
-        mapper = getattr(fs, "process_path_from_host_path", None) or getattr(
-            fs, "processPathFromHostPath", None
-        )
+        mapper = getattr(fs, "process_path_from_host_path", None)
         if not callable(mapper):
             return None
         return cast(str | None, mapper(host_path))
@@ -1117,9 +963,7 @@ class LLMService(Service):
     async def list_models(self, provider: str) -> list[LlmModelInfo]:
         """Discover models advertised by one registered provider."""
         adapter = self._registration(provider).adapter
-        models = await _call_adapter_async(
-            adapter, "list_models", "listModels", provider
-        )
+        models = await _call_adapter_async(adapter, "list_models", provider)
         seen: set[str] = set()
         result: list[LlmModelInfo] = []
         for model in models:
@@ -1345,7 +1189,6 @@ class LLMService(Service):
         resolved = await _call_adapter_async(
             registration.adapter,
             "resolve_model",
-            "resolveModel",
             registration.provider["id"],
             model,
             signal=signal,
@@ -1440,7 +1283,6 @@ class LLMService(Service):
         raw_adapter_call = await _call_adapter_async(
             registration.adapter,
             "prepare_call",
-            "prepareCall",
             provider,
             model,
             signal=signal,
@@ -1575,7 +1417,6 @@ class LLMService(Service):
                 raw_adapter_call = await _call_adapter_async(
                     adapter,
                     "prepare_call",
-                    "prepareCall",
                     options["provider"],
                     options["model"],
                     signal=signal,
@@ -1702,149 +1543,19 @@ class LLMService(Service):
             if not completed:
                 await _close_async_iterator(iterator)
 
-    async def _stream_legacy(
-        self,
-        messages: list[dict[str, Any]],
-        tools: list[dict[str, Any]] | None = None,
-        system_prompt: str | None = None,
-        model: str | None = None,
-        signal: AbortSignal | None = None,
-        session_id: str | None = None,
-        **kwargs: Any,
-    ) -> AsyncIterator[ModelChunk]:
-        provider_name, _ = parse_model_slug(model or "")
-        target_provider: LLMProvider | None = None
-
-        if provider_name and provider_name in self._providers:
-            target_provider = self._providers[provider_name]
-        elif self.active_provider is not None:
-            target_provider = self.active_provider
-
-        if target_provider is None:
-            raise NoProviderError(
-                "No active LLM provider component registered. Please install or "
-                "configure a provider component (e.g. 'magi component install "
-                "openrouter') or specify one in your profile.yaml."
-            )
-
-        if signal:
-            signal.throw_if_aborted()
-
-        provider = target_provider
-        options: dict[str, Any] = {
-            "messages": messages,
-            "tools": tools,
-            "system_prompt": system_prompt,
-            "model": model,
-            "signal": signal,
-            "session_id": session_id,
-        }
-
-        async def _stream_provider(
-            stream_options: dict[str, Any],
-        ) -> AsyncIterator[ModelChunk]:
-            request_signal = stream_options["signal"]
-            self.ctx.emit(
-                "llm/stream-start",
-                {
-                    "messages": stream_options["messages"],
-                    "model": stream_options["model"],
-                },
-            )
-
-            async for chunk in provider.stream(
-                messages=stream_options["messages"],
-                tools=stream_options["tools"],
-                system_prompt=stream_options["system_prompt"],
-                model=stream_options["model"],
-                signal=request_signal,
-                **kwargs,
-            ):
-                if request_signal:
-                    request_signal.throw_if_aborted()
-                self.ctx.emit("llm/chunk", chunk)
-                yield chunk
-
-            self.ctx.emit("llm/stream-end", {"model": stream_options["model"]})
-
-        stream = await self.ctx.waterfall(
-            "llm/stream", options, default_handler=_stream_provider
-        )
-        async for chunk in stream:
-            yield chunk
-
-    @overload
-    def stream(self, options: GenerateOptions, /) -> AsyncIterator[StreamChunk]: ...
-
-    @overload
-    def stream(self, *, options: GenerateOptions) -> AsyncIterator[StreamChunk]: ...
-
-    @overload
-    def stream(
-        self,
-        messages: list[dict[str, Any]],
-        tools: list[dict[str, Any]] | None = None,
-        system_prompt: str | None = None,
-        model: str | None = None,
-        signal: AbortSignal | None = None,
-        session_id: str | None = None,
-        **kwargs: Any,
-    ) -> AsyncIterator[ModelChunk]: ...
-
-    def stream(self, *args: Any, **kwargs: Any) -> AsyncIterator[Any]:
+    def stream(self, options: GenerateOptions) -> AsyncIterator[StreamChunk]:
         """Stream one model call through the ``llm/stream`` waterfall."""
-        options_kw = kwargs.pop("options", None)
-        first = args[0] if args else None
-        parity_options = options_kw if options_kw is not None else first
-        if isinstance(parity_options, Mapping) and len(args) <= 1 and not kwargs:
-            return self._stream_with_registration(cast(GenerateOptions, parity_options))
-        messages_kw = kwargs.pop("messages", None)
-        legacy_messages: list[dict[str, Any]] = (
-            messages_kw
-            if messages_kw is not None
-            else (first if isinstance(first, list) else [])
-        )
-        legacy_kwargs: dict[str, Any] = {
-            name: (args[idx] if len(args) > idx else kwargs.pop(name, None))
-            for idx, name in enumerate(
-                ("tools", "system_prompt", "model", "signal", "session_id"), start=1
-            )
-        }
-        return self._stream_legacy(legacy_messages, **legacy_kwargs, **kwargs)
+        return self._stream_with_registration(options)
 
-    # CamelCase parity aliases matching LlmRuntime interface
-    registerAdapter = register_adapter
-    listProviders = list_providers
-    registerConfigurableProviders = register_configurable_providers
-    listConfigurableProviders = list_configurable_providers
-    registerModelDiscovery = register_model_discovery
-    discoverModels = discover_models
-    remoteDiscoverModels = remote_discover_models
-    providerRetryPolicy = provider_retry_policy
-    imageRequestPricing = image_request_pricing
-    imageRequestTarget = image_request_target
-    fileRequestText = file_request_text
-    listModels = list_models
-    resolveModelInfo = resolve_model_info
-    resolveCallConfig = resolve_call_config
-    prepareCall = prepare_call
-    emitModelsUpdated = emit_models_updated
-
-
-LlmRuntime = LLMService
 
 __all__ = [
     "AdapterRegistrationHandle",
     "DirectoryRegistrationHandle",
-    "LLMProvider",
     "LLMService",
     "LlmAdapter",
     "LlmError",
-    "LlmRuntime",
-    "MockLLMProvider",
-    "NoProviderError",
+    "MockLlmAdapter",
     "PreparedAdapterCall",
     "PreparedLlmCall",
-    "assertUsableApiKey",
     "assert_usable_api_key",
 ]

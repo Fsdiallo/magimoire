@@ -39,9 +39,7 @@ def resolve_image_attachment_access(
     ref: ImageAttachmentRef,
 ) -> ImageAttachmentAccess | None:
     """Resolve current execution-world read-only path for a normalized image ref."""
-    resolver = getattr(attachments, "imageHostPath", None) or getattr(
-        attachments, "image_host_path", None
-    )
+    resolver = getattr(attachments, "image_host_path", None)
     if not callable(resolver):
         return None
     host_path = resolver(ref)
@@ -458,17 +456,3 @@ def project_tool_updates(
         "messages": messages if unchanged else projected_messages,
         "tools": list(declarations.values()),
     }
-
-
-resolveImageAttachmentAccess = resolve_image_attachment_access
-textOnlyImageText = text_only_image_text
-requestImageHandleText = request_image_handle_text
-offloadedImageText = offloaded_image_text
-contentHasImage = content_has_image
-contentHasFile = content_has_file
-fileHandleText = file_handle_text
-projectFilesToText = project_files_to_text
-projectOffloadedImages = project_offloaded_images
-requiredImageOffload = required_image_offload
-projectImagesForTextModel = project_images_for_text_model
-projectToolUpdates = project_tool_updates

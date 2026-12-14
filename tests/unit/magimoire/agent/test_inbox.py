@@ -12,7 +12,6 @@ from animas import Context
 from magimoire.agent.dispatch import agent_events
 from magimoire.agent.inbox import (
     AgentInbox,
-    ReactLoopInbox,
     inbox_projection_definition,
 )
 from magimoire.llm.message import create_user_message
@@ -49,7 +48,6 @@ def _inbox_agent(raw_id: str) -> tuple[Context, Session, _StubAgent, AgentInbox]
     )
     agent.inbox = inbox
     assert inbox is not None
-    assert ReactLoopInbox is AgentInbox
     return ctx, session, agent, inbox
 
 

@@ -16,7 +16,7 @@ from magimoire.acp.codec import turn_end_to_stop_reason
 from magimoire.acp.protocol import AGENT_NAME, capabilities
 from magimoire.acp.server import AcpServer
 from magimoire.acp.server import apply as acp_apply
-from magimoire.llm.service import MockLlmAdapter, MockLLMProvider
+from magimoire.llm.service import MockLlmAdapter
 from magimoire.sdk.protocol import JsonRpcLineTransport
 
 
@@ -43,7 +43,7 @@ async def _server(
 ) -> tuple[Any, AcpServer, _Writer]:
     ctx = create_harness(storage_dir=tmp_path)
     await ctx.flush()
-    ctx.llm.register_provider("mock", MockLLMProvider())
+
     ctx.llm.register_adapter(["mock"], MockLlmAdapter())
     writer = _Writer()
     transport = JsonRpcLineTransport(asyncio.StreamReader(), writer)
@@ -233,7 +233,7 @@ async def test_session_update_projection(tmp_path: Path) -> None:
 async def test_apply_injected_streams(tmp_path: Path) -> None:
     ctx = create_harness(storage_dir=tmp_path)
     await ctx.flush()
-    ctx.llm.register_provider("mock", MockLLMProvider())
+
     ctx.llm.register_adapter(["mock"], MockLlmAdapter())
     writer = _Writer()
     await acp_apply(ctx, {"model": "mock"}, input=asyncio.StreamReader(), output=writer)
@@ -428,7 +428,7 @@ async def test_acp_template_no_kilo_default(tmp_path: Path) -> None:
 
     ctx = create_harness(storage_dir=tmp_path / "acp")
     await ctx.flush()
-    ctx.llm.register_provider("mock", MockLLMProvider())
+
     ctx.llm.register_adapter(["mock"], MockLlmAdapter())
     writer = _Writer()
     transport = JsonRpcLineTransport(asyncio.StreamReader(), writer)

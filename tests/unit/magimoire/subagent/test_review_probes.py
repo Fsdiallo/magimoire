@@ -62,7 +62,7 @@ async def test_lineage_skipped_without_session(tmp_path: Any) -> None:
         return [_record("sub-nolineage")]
 
     manager.invoke = _invoke  # type: ignore[method-assign]
-    result = await service.startActivation(SubagentSpec(role="worker", prompt="go"))
+    result = await service.start_activation(SubagentSpec(role="worker", prompt="go"))
     assert result["id"] == "sub-nolineage"
 
 
@@ -163,7 +163,7 @@ async def test_background_completion_frees_capacity_without_manual_sync(
         return [record]
 
     manager.invoke = _invoke  # type: ignore[method-assign]
-    first = await service.startActivation(
+    first = await service.start_activation(
         SubagentSpec(role="worker", prompt="go", agent_name="w1")
     )
     assert first["id"] == "sub-bg"
@@ -178,7 +178,7 @@ async def test_background_completion_frees_capacity_without_manual_sync(
         return [_record("sub-bg-2", SubagentState.COMPLETED)]
 
     manager.invoke = _invoke_two  # type: ignore[method-assign]
-    second = await service.startActivation(
+    second = await service.start_activation(
         SubagentSpec(role="worker", prompt="go", agent_name="w2")
     )
     assert second["id"] == "sub-bg-2"

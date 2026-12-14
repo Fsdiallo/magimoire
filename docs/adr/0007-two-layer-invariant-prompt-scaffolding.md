@@ -1,4 +1,4 @@
-# 0007. Two-Layer Invariant Prompt Scaffolding
+# D-007 — Two-Layer Invariant Prompt Scaffolding
 
 Date: 2026-11-07
 Status: accepted

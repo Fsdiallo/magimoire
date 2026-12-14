@@ -212,13 +212,13 @@ async def test_start_activation_guards() -> None:
     )
     service._members["a"] = _member("a", "a")
     with pytest.raises(SubagentError, match="already in use"):
-        await service.startActivation(
+        await service.start_activation(
             SubagentSpec(role="worker", prompt="go", agent_name="a"),
             provider="spawn",
             parent_id="unknown",
         )
     with pytest.raises(SubagentError, match="reserved"):
-        await service.startActivation(
+        await service.start_activation(
             SubagentSpec(role="worker", prompt="go", agent_name=ROOT_AGENT_NAME),
             provider="spawn",
         )
@@ -233,13 +233,13 @@ async def test_start_activation_depth_and_capacity() -> None:
     service._members["parent"] = _member("parent", "parent")
     service._members["parent"].depth = 1
     with pytest.raises(SubagentError, match="exceeds the configured cap"):
-        await service.startActivation(
+        await service.start_activation(
             SubagentSpec(role="worker", prompt="go"), parent_id="parent"
         )
     service._max_depth = 5
     service._max_active = 0
     with pytest.raises(SubagentError, match="limit reached"):
-        await service.startActivation(SubagentSpec(role="worker", prompt="go"))
+        await service.start_activation(SubagentSpec(role="worker", prompt="go"))
 
 
 def test_provider_factories() -> None:
@@ -476,7 +476,7 @@ async def test_delegation_logs_lineage_to_caller_session(tmp_path: Any) -> None:
     manager = service._manager_for(ctx)
     manager.invoke = _invoke  # type: ignore[method-assign]
 
-    result = await service.startActivation(
+    result = await service.start_activation(
         SubagentSpec(role="worker", prompt="go", agent_name="worker"),
         session=session,
     )
@@ -629,7 +629,7 @@ def test_depth_uses_caller_session_id() -> None:
     service._max_depth = 1
     with pytest.raises(SubagentError, match="exceeds the configured cap"):
         asyncio.run(
-            service.startActivation(
+            service.start_activation(
                 SubagentSpec(role="worker", prompt="go"),
                 parent_id="child-session",
             )

@@ -286,9 +286,6 @@ def estimate_structural_block(block: Mapping[str, Any]) -> int:
     return BLOCK_OVERHEAD + _ceil_tokens(_utf16_len(_compact_json(payload)))
 
 
-estimateStructuralBlock = estimate_structural_block
-
-
 def estimate_content(blocks: Sequence[Mapping[str, Any]]) -> int:
     """Estimate token count for a sequence of content blocks."""
     total = 0
@@ -307,9 +304,6 @@ def estimate_content(blocks: Sequence[Mapping[str, Any]]) -> int:
     return total
 
 
-estimateContent = estimate_content
-
-
 def estimate_system_message(message: Mapping[str, Any]) -> int:
     """Estimate token count for a system message."""
     content = message["content"]
@@ -324,17 +318,11 @@ def estimate_system_message(message: Mapping[str, Any]) -> int:
     return _ceil_tokens(char_count) + ROLE_OVERHEAD
 
 
-estimateSystemMessage = estimate_system_message
-
-
 def estimate_message(message: Mapping[str, Any]) -> int:
     """Estimate token count for a single message."""
     if message.get("role") == "system":
         return estimate_system_message(message)
     return estimate_content(message["content"]) + ROLE_OVERHEAD
-
-
-estimateMessage = estimate_message
 
 
 def estimate_tools_tokens(header: Mapping[str, Any] | None) -> int:
@@ -345,9 +333,6 @@ def estimate_tools_tokens(header: Mapping[str, Any] | None) -> int:
     if not tools:
         return 0
     return _ceil_tokens(_utf16_len(_compact_json(tools))) + BLOCK_OVERHEAD
-
-
-estimateToolsTokens = estimate_tools_tokens
 
 
 def _collect_projected_attachments(
@@ -435,9 +420,6 @@ def plan_surface_tokens(
     }
 
 
-planSurfaceTokens = plan_surface_tokens
-
-
 def commit_surface_tokens(
     nodes: list[dict[str, Any]],
     plan: Mapping[str, Any],
@@ -452,19 +434,15 @@ def commit_surface_tokens(
     nodes[start_idx : end_idx + 1] = [plan["node"]]
 
 
-commitSurfaceTokens = commit_surface_tokens
-
-
 def _resolve_price_images(
     pricing: Any,
 ) -> Callable[[Sequence[Mapping[str, Any]]], Sequence[Mapping[str, Any]]] | None:
     if pricing is None:
         return None
     fn = (
-        pricing.get("priceImages") or pricing.get("price_images")
+        pricing.get("priceImages")
         if isinstance(pricing, Mapping)
-        else getattr(pricing, "priceImages", None)
-        or getattr(pricing, "price_images", None)
+        else getattr(pricing, "price_images", None)
     )
     return fn if callable(fn) else None
 
@@ -534,9 +512,6 @@ def price_surface(
     return {"nodes": public_nodes, "surfaceTokens": surface_tokens}
 
 
-priceSurface = price_surface
-
-
 def fold_surface_projection(
     claim: Mapping[str, Any] | None,
     event: SessionEvent,
@@ -570,9 +545,6 @@ def fold_surface_projection(
             f"(armed claim covers {claim['start']}-{claim['end']})"
         )
     return {"deltaTokens": tokens - int(claim["tokens"]), "claim": None}
-
-
-foldSurfaceProjection = fold_surface_projection
 
 
 def _zero_buckets() -> dict[str, int]:
@@ -699,9 +671,6 @@ def advance_measurement(
     return dict(state)
 
 
-advanceMeasurement = advance_measurement
-
-
 def _init_measurement(
     _header: Mapping[str, Any] | None = None,
     _inherited: int = 0,
@@ -740,8 +709,6 @@ measurement_projection_definition: ProjectionDefinition[dict[str, Any]] = (
         wire=None,
     )
 )
-
-measurementProjectionDefinition = measurement_projection_definition
 
 
 def _init_token_usage(
@@ -797,8 +764,6 @@ token_usage_projection_definition: ProjectionDefinition[dict[str, Any]] = (
         ),
     )
 )
-
-tokenUsageProjectionDefinition = token_usage_projection_definition
 
 
 def _init_context_pressure(
@@ -874,8 +839,6 @@ context_pressure_projection_definition: ProjectionDefinition[dict[str, Any]] = (
         ),
     )
 )
-
-contextPressureProjectionDefinition = context_pressure_projection_definition
 
 
 def _init_context_breakdown(
@@ -1023,8 +986,6 @@ context_breakdown_projection_definition: ProjectionDefinition[dict[str, Any]] = 
         ),
     )
 )
-
-contextBreakdownProjectionDefinition = context_breakdown_projection_definition
 
 
 def _safe_sum(values: Sequence[int]) -> int | None:
@@ -1295,9 +1256,6 @@ def derive_turn_token_usage(events: Sequence[SessionEvent]) -> dict[str, Any] | 
     return _aggregate_attempts(attempts)
 
 
-deriveTurnTokenUsage = derive_turn_token_usage
-
-
 def _usage_tokens(usage: Mapping[str, Any]) -> int:
     return (
         int(usage["inputTokens"])
@@ -1395,13 +1353,9 @@ class TokenMeter(Service):
             out["contextWindow"] = state["contextWindow"]
         return out
 
-    contextPressure = context_pressure
-
     def estimate_message(self, message: Mapping[str, Any]) -> int:
         """Heuristically price one model-visible message."""
         return estimate_message(message)
-
-    estimateMessage = estimate_message
 
     def _route_image_pricing(self, header: dict[str, Any] | None) -> Any:
         if header is None:
@@ -1600,34 +1554,19 @@ __all__ = [
     "CHARS_PER_TOKEN",
     "ROLE_OVERHEAD",
     "TokenMeter",
-    "advanceMeasurement",
     "advance_measurement",
-    "commitSurfaceTokens",
     "commit_surface_tokens",
-    "contextBreakdownProjectionDefinition",
-    "contextPressureProjectionDefinition",
     "context_breakdown_projection_definition",
     "context_pressure_projection_definition",
-    "deriveTurnTokenUsage",
     "derive_turn_token_usage",
-    "estimateContent",
-    "estimateMessage",
-    "estimateStructuralBlock",
-    "estimateSystemMessage",
-    "estimateToolsTokens",
     "estimate_content",
     "estimate_message",
     "estimate_structural_block",
     "estimate_system_message",
     "estimate_tools_tokens",
-    "foldSurfaceProjection",
     "fold_surface_projection",
-    "measurementProjectionDefinition",
     "measurement_projection_definition",
-    "planSurfaceTokens",
     "plan_surface_tokens",
-    "priceSurface",
     "price_surface",
-    "tokenUsageProjectionDefinition",
     "token_usage_projection_definition",
 ]

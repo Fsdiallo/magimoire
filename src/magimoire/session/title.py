@@ -34,7 +34,6 @@ from animas import Context, Disposer, EventMode, Service
 
 from magimoire.agent.cancellation import AbortSignal
 from magimoire.llm.call_config import is_agent_loop_request
-from magimoire.llm.slug import parse_model_slug
 from magimoire.session.events import SessionEvent
 from magimoire.session.projection_registry import ProjectionHandle
 from magimoire.session.store import Session, SessionStore
@@ -688,14 +687,10 @@ class SessionTitleService(Service):
         """Start unchanged-route pending work from a matching loop request."""
         if self._disposed:
             return await next_fn()
-        camel_session_id = options.get("sessionId")
-        if camel_session_id is not None:
-            if not is_agent_loop_request(options):
-                return await next_fn()
-            session_id = camel_session_id
-        else:
-            session_id = options.get("session_id")
+        session_id = options.get("sessionId")
         if not isinstance(session_id, str) or not session_id:
+            return await next_fn()
+        if not is_agent_loop_request(options):
             return await next_fn()
         session = self._store.get(session_id)
         if session is None:
@@ -704,24 +699,19 @@ class SessionTitleService(Service):
         if state is None or state.pending is None:
             return await next_fn()
         pending = state.pending
-        if is_agent_loop_request(options):
-            agents = self.ctx.get("agents", None, strict=False)
-            if agents is not None:
-                boundary = agents.turn_boundary_of(session).get("lastStepBoundary")
-                if boundary is None or boundary.get("kind") != "start":
-                    return await next_fn()
-        opt_provider = options.get("provider")
-        opt_model = options.get("model")
-        if (
-            isinstance(opt_provider, str)
-            and opt_provider
-            and isinstance(opt_model, str)
-            and opt_model
+        agents = self.ctx.get("agents", None, strict=False)
+        if agents is not None:
+            boundary = agents.turn_boundary_of(session).get("lastStepBoundary")
+            if boundary is None or boundary.get("kind") != "start":
+                return await next_fn()
+        provider_name = options.get("provider")
+        model_name = options.get("model")
+        if not (
+            isinstance(provider_name, str)
+            and provider_name
+            and isinstance(model_name, str)
+            and model_name
         ):
-            provider_name, model_name = opt_provider, opt_model
-        elif isinstance(opt_model, str) and opt_model:
-            provider_name, model_name = parse_model_slug(opt_model)
-        else:
             return await next_fn()
         route = current_route(session)
         if (

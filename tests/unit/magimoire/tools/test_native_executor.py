@@ -108,7 +108,7 @@ async def test_swapped_row_load_profile_probes(tmp_path: Path) -> None:
                 },
                 {
                     "id": "tools",
-                    "name": "magimoire.tools.service:ToolService",
+                    "name": "magimoire.tools.service:ToolsService",
                     "config": {},
                 },
                 {
@@ -147,7 +147,7 @@ async def test_swapped_row_load_profile_probes(tmp_path: Path) -> None:
             [
                 {
                     "id": "tools",
-                    "name": "magimoire.tools.service:ToolService",
+                    "name": "magimoire.tools.service:ToolsService",
                     "config": {},
                 },
                 {

@@ -1,4 +1,4 @@
-# 0026. Model-authored reason on every tool call
+# D-026 — Model-authored reason on every tool call
 
 Date: 2026-11-28
 Status: accepted (user decision); effective only after the parity gate in [ADR 0025](0025-full-surface-parity-and-the-divergence-gate.md) passes

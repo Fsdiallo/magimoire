@@ -11,7 +11,7 @@ import pytest
 
 from magimoire import create_harness
 from magimoire.acp.server import AcpServer
-from magimoire.llm.service import MockLlmAdapter, MockLLMProvider
+from magimoire.llm.service import MockLlmAdapter
 from magimoire.sdk.protocol import JsonRpcLineTransport
 
 
@@ -38,7 +38,7 @@ async def _server(
 ) -> tuple[Any, AcpServer, JsonRpcLineTransport, _Writer]:
     ctx = create_harness(storage_dir=tmp_path)
     await ctx.flush()
-    ctx.llm.register_provider("mock", MockLLMProvider())
+
     ctx.llm.register_adapter(["mock"], MockLlmAdapter())
     writer = _Writer()
     transport = JsonRpcLineTransport(asyncio.StreamReader(), writer)  # type: ignore[arg-type]

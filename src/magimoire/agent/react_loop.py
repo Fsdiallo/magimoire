@@ -291,8 +291,6 @@ class ReactLoopAgent:
             if not done.done():
                 done.set_result(None)
 
-    runMaintenance = run_maintenance
-
     def _wake_driver(self, wake_after_abort: bool = False) -> None:
         # A wake arriving after the agent's lifetime ended must not start a
         # new driver during teardown.
@@ -337,8 +335,6 @@ class ReactLoopAgent:
             await current
             if current is self._activity_done:
                 break
-
-    whenIdle = when_idle
 
     def _throw_error(self, error: BaseException) -> None:
         turn = (

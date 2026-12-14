@@ -53,11 +53,10 @@ class _Transport:
 async def _ctx(tmp_path: Path, turns: list[list[dict[str, Any]]] | None = None) -> Any:
     ctx = create_harness(storage_dir=tmp_path)
     await ctx.flush()
-    from magimoire.llm.service import MockLlmAdapter, MockLLMProvider
+    from magimoire.llm.service import MockLlmAdapter
 
-    if not ctx.llm.providers:
-        ctx.llm.register_provider("mock", MockLLMProvider())
-    ctx.llm.register_adapter(["mock"], MockLlmAdapter())
+    if not ctx.llm.list_providers():
+        ctx.llm.register_adapter(["mock"], MockLlmAdapter())
     if turns is not None:
         script = tmp_path / "turns.json"
         script.write_text(json.dumps({"turns": turns}), encoding="utf-8")

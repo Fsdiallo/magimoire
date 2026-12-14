@@ -91,7 +91,18 @@ class ScriptedLlmAdapter(LlmAdapter):
         ]
 
     async def stream(self, options: GenerateOptions) -> AsyncIterator[StreamChunk]:
-        del options
+        if options.get("purpose") == "session-title":
+            # Auxiliary title calls must not consume scripted turns: the
+            # script describes main-loop turns only (ADR 0028 title path).
+            yield {"type": "block-start", "index": 0, "blockType": "text"}
+            yield {"type": "text-delta", "index": 0, "text": "Scripted Title"}
+            yield {
+                "type": "block-end",
+                "index": 0,
+                "block": {"type": "text", "text": "Scripted Title"},
+            }
+            yield {"type": "finish", "reason": {"kind": "stop"}}
+            return
         if self._cursor >= len(self._spec.turns):
             raise LlmError(
                 f"scripted adapter exhausted after {len(self._spec.turns)} turn(s)",

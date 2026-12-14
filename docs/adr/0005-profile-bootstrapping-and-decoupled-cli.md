@@ -1,4 +1,4 @@
-# 0005. Profile Bootstrapping and Decoupled CLI Architecture
+# D-005 — Profile Bootstrapping and Decoupled CLI Architecture
 
 Date: 2026-11-07
 Status: accepted

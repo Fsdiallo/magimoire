@@ -14,12 +14,11 @@ logged route is used.
 
 from __future__ import annotations
 
-import asyncio
 import json
 import logging
 import re
 from dataclasses import dataclass
-from typing import TYPE_CHECKING, Any, Literal, Protocol
+from typing import Any, Literal
 
 from animas import Context, Disposer
 
@@ -28,25 +27,11 @@ from magimoire.session.title import (
     TitleProviderResult,
     clean_title_text,
 )
-
-if TYPE_CHECKING:
-    from magimoire.llm.types import ModelResponse
-
-
-class _TitleLlm(Protocol):
-    """The narrow LLM seam one title call needs: a single model call."""
-
-    async def call(
-        self,
-        messages: list[dict[str, Any]],
-        tools: list[dict[str, Any]] | None = None,
-        system_prompt: str | None = None,
-        model: str | None = None,
-        **kwargs: Any,
-    ) -> ModelResponse:
-        """Generate one response for the prepared title request."""
-        ...
-
+from magimoire.session.title_llm import (
+    TitleLlm,
+    TitleLlmResponse,
+    execute_title_llm,
+)
 
 logger = logging.getLogger("harness.session.title_first_prompt")
 
@@ -186,23 +171,28 @@ def title_from_output(text: str) -> str:
     return line
 
 
-def title_from_response(response: ModelResponse) -> str:
-    """Derive one non-empty title from a model response, or raise.
+def title_from_response(response: TitleLlmResponse) -> str:
+    """Derive one non-empty title from an assembled title response, or raise.
 
     Rejects tool-call and max-token finishes and any tool-call output;
     empty text raises.
     """
-    if response.finish_reason == "tool_calls":
+    if response.finish_kind == "tool-calls":
         raise ValueError("session-title-llm: title output must contain text only")
-    if response.finish_reason == "max_tokens":
+    if response.finish_kind == "max-tokens":
         raise ValueError("session-title-llm: title output reached maxOutputTokens")
-    if response.finish_reason != "stop":
+    if response.finish_kind != "stop":
         raise ValueError(
-            f"session-title-llm: unsupported title finish {response.finish_reason!r}"
+            f"session-title-llm: unsupported title finish {response.finish_kind!r}"
         )
-    if response.tool_calls:
+    if any(block.get("type") == "tool-call" for block in response.blocks):
         raise ValueError("session-title-llm: title output must contain text only")
-    title = clean_title_text(title_from_output(response.text))
+    text = " ".join(
+        part
+        for block in response.blocks
+        if block.get("type") == "text" and isinstance((part := block.get("text")), str)
+    )
+    title = clean_title_text(title_from_output(text))
     if title == "":
         raise ValueError("session-title-llm: title model produced no text")
     return title
@@ -230,7 +220,7 @@ class FirstPromptTitleProvider:
     def __init__(
         self,
         config: dict[str, Any] | None,
-        llm: _TitleLlm,
+        llm: TitleLlm,
         provider_id: str,
     ) -> None:
         """Build the provider.
@@ -277,21 +267,15 @@ class FirstPromptTitleProvider:
             },
         )
         request.signal.throw_if_aborted()
-        try:
-            response = await asyncio.wait_for(
-                self._llm.call(
-                    messages=messages,
-                    system_prompt=system,
-                    model=f"{route['provider']}/{route['model']}",
-                    max_tokens=self._config.max_output_tokens,
-                ),
-                timeout=self._config.timeout_ms / 1000,
-            )
-        except TimeoutError as error:
-            raise TimeoutError(
-                "session-title-llm: title model request timed out after "
-                f"{self._config.timeout_ms} ms"
-            ) from error
+        response = await execute_title_llm(
+            self._llm,
+            route=route,
+            system=system,
+            messages=messages,
+            max_output_tokens=self._config.max_output_tokens,
+            timeout_ms=self._config.timeout_ms,
+            signal=request.signal,
+        )
         request.signal.throw_if_aborted()
         return {
             "title": title_from_response(response),

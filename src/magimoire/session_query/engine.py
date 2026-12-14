@@ -1,7 +1,7 @@
 """Session query engine: concrete reads, filters, and traces.
 
 Backend-independent implementation of the unified session-history query
-service. Full-text search (searchSessions / searchEvents) is an abstract
+service. Full-text search (search_sessions / search_events) is an abstract
 seam a backend mounts on the same service.
 Reference: ``packages/session-query/session-query/src/index.ts``.
 """
@@ -84,7 +84,7 @@ class SessionQueryEngine:
 
     Concrete behavior: exact reads, source precedence, relationship
     tracing, semantic extraction, and provider-independent filters.
-    Abstract behavior: full-text search (searchSessions / searchEvents)
+    Abstract behavior: full-text search (search_sessions / search_events)
     owned by a mounted backend.
     """
 
@@ -144,32 +144,32 @@ class SessionQueryEngine:
     # Abstract search seam (backend implements)
     # ------------------------------------------------------------------
 
-    async def searchSessions(
+    async def search_sessions(
         self,
         request: SessionSearchRequest,
         exec: SessionSearchExecContext | None = None,
     ) -> SessionSearchPage:
         """Cross-session full-text search - abstract seam."""
         raise NotImplementedError(  # pragma: no cover - abstract seam: owned by a mounted search backend
-            "searchSessions requires a mounted search backend "
+            "search_sessions requires a mounted search backend "
             "(e.g. session-query-sqlite)"
         )
 
-    async def searchEvents(
+    async def search_events(
         self,
         request: SessionEventSearchRequest,
         exec: SessionSearchExecContext | None = None,
     ) -> SessionEventSearchPage:
         """Within-session full-text search - abstract seam."""
         raise NotImplementedError(  # pragma: no cover - abstract seam: owned by a mounted search backend
-            "searchEvents requires a mounted search backend (e.g. session-query-sqlite)"
+            "search_events requires a mounted search backend (e.g. session-query-sqlite)"
         )
 
     # ------------------------------------------------------------------
     # Concrete reads
     # ------------------------------------------------------------------
 
-    async def listSessions(self, signal: Any = None) -> list[SessionRecord]:
+    async def list_sessions(self, signal: Any = None) -> list[SessionRecord]:
         """List the complete logical corpus using live-preferred records."""
         sessions_svc = self._resolve_sessions()
         if sessions_svc is None:
@@ -235,7 +235,7 @@ class SessionQueryEngine:
                 return None
         return None
 
-    async def readSession(self, session_id: str) -> SessionLogSnapshot:
+    async def read_session(self, session_id: str) -> SessionLogSnapshot:
         """Read and replay-validate one complete logical session log."""
         sessions_svc = self._resolve_sessions()
         if sessions_svc is None:
@@ -272,30 +272,30 @@ class SessionQueryEngine:
             events=copy.deepcopy(events),
         )
 
-    async def filterSessions(
+    async def filter_sessions(
         self,
         filters: list[SessionResultFilter],
         signal: Any = None,
     ) -> list[SessionRecord]:
         """Filter the complete logical corpus with provider-independent predicates."""
         predicate = compile_session_filter(filters)
-        all_records = await self.listSessions(signal)
+        all_records = await self.list_sessions(signal)
         return [rec for rec in all_records if predicate(rec)]
 
-    async def readTitle(
+    async def read_title(
         self, session_id: str, signal: Any = None
     ) -> SessionTitleSnapshot | None:
         """Fold the latest log-backed title from one session."""
-        snapshot = await self.readSession(session_id)
+        snapshot = await self.read_session(session_id)
         events = snapshot["events"]
         title = cast(SessionTitleSnapshot | None, fold_session_title(events))
         return title
 
-    async def readTitleSnapshot(
+    async def read_title_snapshot(
         self, session_id: str, signal: Any = None
     ) -> SessionTitleObservation:
         """Fold the latest title and return its source header from one observation."""
-        snapshot = await self.readSession(session_id)
+        snapshot = await self.read_session(session_id)
         events = snapshot["events"]
         title = cast(SessionTitleSnapshot | None, fold_session_title(events))
         return SessionTitleObservation(
@@ -303,7 +303,7 @@ class SessionQueryEngine:
             title=title,
         )
 
-    async def readTitleSnapshots(
+    async def read_title_snapshots(
         self,
         session_ids: list[str],
         signal: Any = None,
@@ -316,7 +316,7 @@ class SessionQueryEngine:
                 continue
             seen.add(sid)
             try:
-                obs = await self.readTitleSnapshot(sid, signal)
+                obs = await self.read_title_snapshot(sid, signal)
                 results.append(
                     SessionTitleObservationResult(
                         sessionId=sid,
@@ -334,9 +334,9 @@ class SessionQueryEngine:
                 )
         return results
 
-    async def listEvents(self, session_id: str) -> list[Any]:
+    async def list_events(self, session_id: str) -> list[Any]:
         """List lightweight raw-log event records for one session."""
-        snapshot = await self.readSession(session_id)
+        snapshot = await self.read_session(session_id)
         events = snapshot["events"]
         records: list[Any] = []
         for event in events:
@@ -351,13 +351,13 @@ class SessionQueryEngine:
             )
         return records
 
-    async def filterEvents(
+    async def filter_events(
         self,
         session_id: str,
         filters: list[Any],
     ) -> list[SessionEventSearchDocument]:
         """Scan first-party semantic event documents with provider-independent filters."""
-        snapshot = await self.readSession(session_id)
+        snapshot = await self.read_session(session_id)
         events = snapshot["events"]
         # Build documents with surface classification from the fold
         try:
@@ -387,9 +387,9 @@ class SessionQueryEngine:
         predicate = compile_event_filter(filters)
         return [doc for doc in documents if predicate(cast(dict[str, Any], doc))]
 
-    async def readSurface(self, session_id: str) -> SessionSurfaceSnapshot:
+    async def read_surface(self, session_id: str) -> SessionSurfaceSnapshot:
         """Read one session's complete current model surface."""
-        snapshot = await self.readSession(session_id)
+        snapshot = await self.read_session(session_id)
         events = snapshot["events"]
         try:
             fold = fold_surface(events)
@@ -409,7 +409,7 @@ class SessionQueryEngine:
             events=surface_events,
         )
 
-    async def traceSession(
+    async def trace_session(
         self, session_id: str, signal: Any = None
     ) -> SessionLineageTrace:
         """Trace known ancestry and descendants from one corpus observation."""
@@ -485,7 +485,7 @@ class SessionQueryEngine:
 
         return trace_session(session_id, get_record, get_parent_id, get_children)
 
-    async def traceEvent(
+    async def trace_event(
         self,
         request: SessionEventTraceRequest,
         signal: Any = None,
@@ -521,7 +521,7 @@ class SessionQueryEngine:
 
         return trace_event(session_id, seq, events, get_record)
 
-    async def readEvent(
+    async def read_event(
         self,
         request: SessionEventReadRequest,
         signal: Any = None,
@@ -574,7 +574,7 @@ class SessionQueryEngine:
     # Observation (abstract lease - backend may refine)
     # ------------------------------------------------------------------
 
-    async def observeSession(
+    async def observe_session(
         self,
         session_id: str,
         options: SessionObservationOptions | None = None,
@@ -591,7 +591,7 @@ class SessionQueryEngine:
             release=lambda: None,
         )
 
-    async def inspectSession(
+    async def inspect_session(
         self,
         session_id: str,
         read: Callable[[Any], Any],

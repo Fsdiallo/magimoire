@@ -134,13 +134,3 @@ def create_tool_result_message(
             "isError": resolved_error,
         }
     )
-
-
-boundContextSummary = bound_context_summary
-freezeMessage = freeze_message
-createMessage = create_message
-createDeveloperMessage = create_developer_message
-createUserMessage = create_user_message
-createAssistantMessage = create_assistant_message
-createSystemMessage = create_system_message
-createToolResultMessage = create_tool_result_message

@@ -37,6 +37,7 @@ from magimoire.llm.listing_config import (
     ListingTiming,
     resolve_listing_timing,
 )
+from magimoire.llm.retry_policy import RetryPolicy
 from magimoire.llm.service import LlmAdapter, PreparedAdapterCall
 from magimoire.llm.types import (
     GenerateOptions,
@@ -197,9 +198,9 @@ class ConduitAdapter(LlmAdapter):
         display = profile.display_name if profile else provider
         return provider_info(provider, display)
 
-    def provider_retry_policy(self, provider: str) -> dict[str, Any] | None:
+    def provider_retry_policy(self, provider: str) -> RetryPolicy | None:
         profile = self._profiles().get(provider)
-        return cast(dict[str, Any], profile.retry_policy) if profile else None
+        return profile.retry_policy if profile else None
 
     async def list_models(self, provider: str) -> Sequence[LlmModelInfo]:
         # Listing is credential-independent: a missing/unusable credential

@@ -406,17 +406,12 @@ def apply_hunks(before: str, hunks: Sequence[PatchHunk]) -> ApplyHunksResult:
     return {"ok": True, "text": "\n".join(updated)}
 
 
-parsePatch = parse_patch
-applyHunks = apply_hunks
-
 __all__ = [
     "ApplyHunksResult",
     "HunkApplyFailure",
     "PatchHunk",
     "PatchOperation",
     "PatchParseError",
-    "applyHunks",
     "apply_hunks",
-    "parsePatch",
     "parse_patch",
 ]

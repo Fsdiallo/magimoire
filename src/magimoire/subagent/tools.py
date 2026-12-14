@@ -66,7 +66,7 @@ def apply(
             ),
             wait=bool(args.get("wait", True)),
         )
-        activation = await service.startActivation(
+        activation = await service.start_activation(
             spec,
             provider=provider,
             parent_id=getattr(agent, "id", None),

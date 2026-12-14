@@ -81,8 +81,3 @@ def mark_agent_loop_request[T: Mapping[str, Any]](request: T) -> T:
 def is_agent_loop_request(request: Mapping[str, Any]) -> bool:
     """Return True only for the exact marked request object."""
     return _AGENT_LOOP_REQUESTS.get(id(request)) is request
-
-
-callConfigEquals = call_config_equals
-markAgentLoopRequest = mark_agent_loop_request
-isAgentLoopRequest = is_agent_loop_request

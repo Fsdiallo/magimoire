@@ -107,7 +107,7 @@ def _route_facts(resolved: Mapping[str, ResolvedProfile]) -> tuple[Any, ...]:
             (
                 provider,
                 profile.display_name,
-                json.dumps(profile.retry_policy, sort_keys=True),
+                json.dumps(profile.retry_policy.to_wire(), sort_keys=True),
             )
             for provider, profile in resolved.items()
         )

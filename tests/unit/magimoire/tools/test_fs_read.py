@@ -16,7 +16,7 @@ from magimoire.tools.fs import (
     apply,
     handle_read_file,
 )
-from magimoire.tools.service import ToolService
+from magimoire.tools.service import ToolsService
 
 
 @pytest.mark.asyncio
@@ -141,10 +141,10 @@ async def test_handle_read_file_pagination(tmp_path: Path) -> None:
 
 @pytest.mark.asyncio
 async def test_read_component_integration(tmp_path: Path) -> None:
-    """Verifies read_file component mounts and executes via ToolService."""
+    """Verifies read_file component mounts and executes via ToolsService."""
     ctx = Context()
     ctx.use(SystemPromptService)
-    ctx.use(ToolService)
+    ctx.use(ToolsService)
     ctx.use(apply)
     await ctx.flush()
 
@@ -168,7 +168,7 @@ async def test_read_component_registers_system_prompt_section(tmp_path: Path) ->
     """Verifies the component registers tool:read_file prompt guidance."""
     ctx = Context()
     ctx.use(SystemPromptService)
-    ctx.use(ToolService)
+    ctx.use(ToolsService)
     ctx.use(apply)
     await ctx.flush()
 
@@ -181,7 +181,7 @@ async def test_read_component_without_system_prompt_service(tmp_path: Path) -> N
     """Verifies the component mounts and skips section when systemPrompt absent."""
     ctx = Context()
     # Register a minimal tools service directly so apply's inject=["tools"] is
-    # satisfied without mounting ToolService (which requires systemPrompt).
+    # satisfied without mounting ToolsService (which requires systemPrompt).
     fake_tools = type(
         "FakeTools",
         (),

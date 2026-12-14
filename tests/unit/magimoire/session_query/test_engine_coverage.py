@@ -89,7 +89,7 @@ async def test_list_sessions_live_only() -> None:
             )
         }
     )
-    records = await engine.listSessions()
+    records = await engine.list_sessions()
     assert len(records) == 1
     assert records[0]["live"] is True
     assert records[0]["persisted"] is False
@@ -116,7 +116,7 @@ async def test_list_sessions_persistence_only() -> None:
             )
         }
     )
-    records = await engine.listSessions()
+    records = await engine.list_sessions()
     assert len(records) == 1
     assert records[0]["persisted"] is True
 
@@ -131,7 +131,7 @@ async def test_list_sessions_store_exception_best_effort() -> None:
         raise RuntimeError("store down")
 
     engine._sessions.store.list = boom_list  # type: ignore[method-assign]
-    records = await engine.listSessions()
+    records = await engine.list_sessions()
     assert records == []
 
 
@@ -149,7 +149,7 @@ async def test_list_sessions_persistence_listing_exception_logs() -> None:
             raise AssertionError("should not open")
 
     engine._persistence = _BadPersistence()
-    records = await engine.listSessions()
+    records = await engine.list_sessions()
     assert records == []
 
 
@@ -184,7 +184,7 @@ async def test_read_session_from_persistence_not_found_when_missing() -> None:
     engine._sessions = _FakeSessionsSvc({})
     engine._persistence = None
     with pytest.raises(SessionQueryError):
-        await engine.readSession("missing")
+        await engine.read_session("missing")
 
 
 @pytest.mark.asyncio
@@ -199,7 +199,7 @@ async def test_read_session_persistence_open_exception_raises_not_found() -> Non
 
     engine._persistence = _BadPersistence()
     with pytest.raises(SessionQueryError):
-        await engine.readSession("s1")
+        await engine.read_session("s1")
 
 
 @pytest.mark.asyncio
@@ -228,7 +228,7 @@ async def test_read_session_surface_validation_failure() -> None:
     eng.fold_surface = lambda events: (_ for _ in ()).throw(SurfaceError("bad"))  # type: ignore[assignment]
     try:
         with pytest.raises(SessionQueryError):
-            await engine.readSession("s1")
+            await engine.read_session("s1")
     finally:
         eng.fold_surface = orig
 
@@ -245,7 +245,7 @@ async def test_read_title_fold_path() -> None:
             )
         }
     )
-    title = await engine.readTitle("s1")
+    title = await engine.read_title("s1")
     assert title is not None
 
 
@@ -263,7 +263,7 @@ async def test_read_title_snapshots_duplicate_and_rejected() -> None:
             )
         }
     )
-    results = await engine.readTitleSnapshots(["s_good", "s_bad", "s_good"])
+    results = await engine.read_title_snapshots(["s_good", "s_bad", "s_good"])
     assert len(results) == 2
     assert results[0]["sessionId"] == "s_good"
     assert results[0]["status"] == "fulfilled"
@@ -291,9 +291,9 @@ async def test_list_events_and_filter_events_path() -> None:
             )
         }
     )
-    events = await engine.listEvents("s1")
+    events = await engine.list_events("s1")
     assert len(events) == 1
-    docs = await engine.filterEvents("s1", [])
+    docs = await engine.filter_events("s1", [])
     assert len(docs) == 1
 
 
@@ -322,7 +322,7 @@ async def test_read_surface_shadowed_path() -> None:
             )
         }
     )
-    surf = await engine.readSurface("s1")
+    surf = await engine.read_surface("s1")
     assert surf["capturedThroughSeq"] == 1
     assert len(surf["events"]) == 2
 
@@ -348,7 +348,7 @@ async def test_trace_session_via_engine_persistence_only() -> None:
             )
         }
     )
-    trace = await engine.traceSession("s1")
+    trace = await engine.trace_session("s1")
     assert trace["target"]["header"]["id"] == "s1"
     assert trace["ancestors"] == []
 
@@ -372,7 +372,7 @@ async def test_trace_event_via_engine() -> None:
             )
         }
     )
-    obs = await engine.traceEvent({"sessionId": "s1", "seq": 0})
+    obs = await engine.trace_event({"sessionId": "s1", "seq": 0})
     assert obs["target"]["seq"] == 0
 
 
@@ -381,7 +381,9 @@ async def test_read_event_invalid_window() -> None:
     ctx = Context()
     engine = SessionQueryEngine(ctx, config={"readWindowMax": 10})
     with pytest.raises(SessionQueryError):
-        await engine.readEvent({"sessionId": "s1", "seq": 0, "before": 100, "after": 0})
+        await engine.read_event(
+            {"sessionId": "s1", "seq": 0, "before": 100, "after": 0}
+        )
 
 
 @pytest.mark.asyncio
@@ -403,11 +405,13 @@ async def test_read_event_window_and_event_not_found() -> None:
             )
         }
     )
-    win = await engine.readEvent({"sessionId": "s1", "seq": 0, "before": 1, "after": 1})
+    win = await engine.read_event(
+        {"sessionId": "s1", "seq": 0, "before": 1, "after": 1}
+    )
     assert win["startSeq"] == 0
     assert win["endSeq"] == 0
     with pytest.raises(SessionQueryError):
-        await engine.readEvent({"sessionId": "s1", "seq": 5})
+        await engine.read_event({"sessionId": "s1", "seq": 5})
 
 
 @pytest.mark.asyncio
@@ -429,9 +433,9 @@ async def test_observe_and_inspect_session_paths() -> None:
             )
         }
     )
-    obs = await engine.observeSession("s1")
+    obs = await engine.observe_session("s1")
     assert obs["sessionId"] == "s1"
-    released = await engine.inspectSession("s1", lambda s: "inspected")
+    released = await engine.inspect_session("s1", lambda s: "inspected")
     assert released == "inspected"
 
 
@@ -442,11 +446,11 @@ async def test_observe_and_inspect_session_paths() -> None:
 
 @pytest.mark.asyncio
 async def test_list_sessions_no_sessions_service() -> None:
-    """listSessions returns [] when the session service is absent."""
+    """list_sessions returns [] when the session service is absent."""
     ctx = Context()
     engine = SessionQueryEngine(ctx, config={})
     # _sessions stays None.
-    assert await engine.listSessions() == []
+    assert await engine.list_sessions() == []
 
 
 @pytest.mark.asyncio
@@ -459,7 +463,7 @@ async def test_header_for_no_persistence_returns_none() -> None:
 
 @pytest.mark.asyncio
 async def test_list_sessions_header_none_skips_session() -> None:
-    """listSessions skips ids whose header cannot be resolved."""
+    """list_sessions skips ids whose header cannot be resolved."""
     ctx = Context()
     engine = SessionQueryEngine(ctx, config={})
     engine._sessions = _FakeSessionsSvc({})
@@ -476,54 +480,54 @@ async def test_list_sessions_header_none_skips_session() -> None:
             raise KeyError("no such session")
 
     engine._persistence = _PersistenceWithMissingHeader()
-    records = await engine.listSessions()
+    records = await engine.list_sessions()
     assert records == []
 
 
 @pytest.mark.asyncio
 async def test_read_session_no_sessions_service_raises() -> None:
-    """readSession raises when the session service is absent."""
+    """read_session raises when the session service is absent."""
     ctx = Context()
     engine = SessionQueryEngine(ctx, config={})
     with pytest.raises(SessionQueryError):
-        await engine.readSession("s1")
+        await engine.read_session("s1")
 
 
 @pytest.mark.asyncio
 async def test_read_session_session_missing_and_no_persistence_raises() -> None:
-    """readSession raises when the session is unknown and no persistence exists."""
+    """read_session raises when the session is unknown and no persistence exists."""
     ctx = Context()
     engine = SessionQueryEngine(ctx, config={})
     engine._sessions = _FakeSessionsSvc({})
     engine._persistence = None
     with pytest.raises(SessionQueryError):
-        await engine.readSession("s1")
+        await engine.read_session("s1")
 
 
 @pytest.mark.asyncio
 async def test_trace_session_no_sessions_service_raises() -> None:
-    """traceSession raises when the session service is absent."""
+    """trace_session raises when the session service is absent."""
     ctx = Context()
     engine = SessionQueryEngine(ctx, config={})
     with pytest.raises(SessionQueryError):
-        await engine.traceSession("s1")
+        await engine.trace_session("s1")
 
 
 @pytest.mark.asyncio
 async def test_trace_session_persistence_none_get_record_returns_none() -> None:
-    """traceSession get_record returns None when persistence is absent."""
+    """trace_session get_record returns None when persistence is absent."""
     ctx = Context()
     engine = SessionQueryEngine(ctx, config={})
     engine._sessions = _FakeSessionsSvc({})
     engine._persistence = None
     # Target missing -> session_not_found (get_record returns None).
     with pytest.raises(SessionQueryError):
-        await engine.traceSession("missing")
+        await engine.trace_session("missing")
 
 
 @pytest.mark.asyncio
 async def test_trace_session_get_record_persistence_exception_returns_none() -> None:
-    """traceSession get_record returns None when persistence open fails."""
+    """trace_session get_record returns None when persistence open fails."""
     ctx = Context()
     engine = SessionQueryEngine(ctx, config={})
     engine._sessions = _FakeSessionsSvc({})
@@ -535,32 +539,32 @@ async def test_trace_session_get_record_persistence_exception_returns_none() -> 
     engine._persistence = _BadPersistence()
     # persistence.open fails inside get_record -> session not found.
     with pytest.raises(SessionQueryError):
-        await engine.traceSession("s1")
+        await engine.trace_session("s1")
 
 
 @pytest.mark.asyncio
 async def test_trace_event_no_sessions_service_raises() -> None:
-    """traceEvent raises when the session service is absent."""
+    """trace_event raises when the session service is absent."""
     ctx = Context()
     engine = SessionQueryEngine(ctx, config={})
     with pytest.raises(SessionQueryError):
-        await engine.traceEvent({"sessionId": "s1", "seq": 0})
+        await engine.trace_event({"sessionId": "s1", "seq": 0})
 
 
 @pytest.mark.asyncio
 async def test_trace_event_persistence_none_raises() -> None:
-    """traceEvent raises when the session is unknown and no persistence exists."""
+    """trace_event raises when the session is unknown and no persistence exists."""
     ctx = Context()
     engine = SessionQueryEngine(ctx, config={})
     engine._sessions = _FakeSessionsSvc({})
     engine._persistence = None
     with pytest.raises(SessionQueryError):
-        await engine.traceEvent({"sessionId": "s1", "seq": 0})
+        await engine.trace_event({"sessionId": "s1", "seq": 0})
 
 
 @pytest.mark.asyncio
 async def test_trace_event_persistence_exception_raises() -> None:
-    """traceEvent raises when persistence open fails."""
+    """trace_event raises when persistence open fails."""
     ctx = Context()
     engine = SessionQueryEngine(ctx, config={})
     engine._sessions = _FakeSessionsSvc({})
@@ -571,32 +575,32 @@ async def test_trace_event_persistence_exception_raises() -> None:
 
     engine._persistence = _BadPersistence()
     with pytest.raises(SessionQueryError):
-        await engine.traceEvent({"sessionId": "s1", "seq": 0})
+        await engine.trace_event({"sessionId": "s1", "seq": 0})
 
 
 @pytest.mark.asyncio
 async def test_read_event_no_sessions_service_raises() -> None:
-    """readEvent raises when the session service is absent."""
+    """read_event raises when the session service is absent."""
     ctx = Context()
     engine = SessionQueryEngine(ctx, config={})
     with pytest.raises(SessionQueryError):
-        await engine.readEvent({"sessionId": "s1", "seq": 0})
+        await engine.read_event({"sessionId": "s1", "seq": 0})
 
 
 @pytest.mark.asyncio
 async def test_read_event_session_missing_and_no_persistence_raises() -> None:
-    """readEvent raises when the session is unknown and no persistence exists."""
+    """read_event raises when the session is unknown and no persistence exists."""
     ctx = Context()
     engine = SessionQueryEngine(ctx, config={})
     engine._sessions = _FakeSessionsSvc({})
     engine._persistence = None
     with pytest.raises(SessionQueryError):
-        await engine.readEvent({"sessionId": "s1", "seq": 0})
+        await engine.read_event({"sessionId": "s1", "seq": 0})
 
 
 @pytest.mark.asyncio
 async def test_read_event_persistence_exception_raises() -> None:
-    """readEvent raises when persistence open fails."""
+    """read_event raises when persistence open fails."""
     ctx = Context()
     engine = SessionQueryEngine(ctx, config={})
     engine._sessions = _FakeSessionsSvc({})
@@ -607,45 +611,45 @@ async def test_read_event_persistence_exception_raises() -> None:
 
     engine._persistence = _BadPersistence()
     with pytest.raises(SessionQueryError):
-        await engine.readEvent({"sessionId": "s1", "seq": 0})
+        await engine.read_event({"sessionId": "s1", "seq": 0})
 
 
 @pytest.mark.asyncio
 async def test_observe_session_no_sessions_service_raises() -> None:
-    """observeSession raises when the session service is absent."""
+    """observe_session raises when the session service is absent."""
     ctx = Context()
     engine = SessionQueryEngine(ctx, config={})
     with pytest.raises(SessionQueryError):
-        await engine.observeSession("s1")
+        await engine.observe_session("s1")
 
 
 @pytest.mark.asyncio
 async def test_observe_session_unknown_session_raises() -> None:
-    """observeSession raises when the session is unknown."""
+    """observe_session raises when the session is unknown."""
     ctx = Context()
     engine = SessionQueryEngine(ctx, config={})
     engine._sessions = _FakeSessionsSvc({})
     with pytest.raises(SessionQueryError):
-        await engine.observeSession("s1")
+        await engine.observe_session("s1")
 
 
 @pytest.mark.asyncio
 async def test_inspect_session_no_sessions_service_raises() -> None:
-    """inspectSession raises when the session service is absent."""
+    """inspect_session raises when the session service is absent."""
     ctx = Context()
     engine = SessionQueryEngine(ctx, config={})
     with pytest.raises(SessionQueryError):
-        await engine.inspectSession("s1", lambda s: s)
+        await engine.inspect_session("s1", lambda s: s)
 
 
 @pytest.mark.asyncio
 async def test_inspect_session_unknown_session_raises() -> None:
-    """inspectSession raises when the session is unknown."""
+    """inspect_session raises when the session is unknown."""
     ctx = Context()
     engine = SessionQueryEngine(ctx, config={})
     engine._sessions = _FakeSessionsSvc({})
     with pytest.raises(SessionQueryError):
-        await engine.inspectSession("s1", lambda s: s)
+        await engine.inspect_session("s1", lambda s: s)
 
 
 # ---------------------------------------------------------------------------
@@ -655,7 +659,7 @@ async def test_inspect_session_unknown_session_raises() -> None:
 
 @pytest.mark.asyncio
 async def test_read_session_persistence_success() -> None:
-    """readSession reads events/header/inherited count from persistence."""
+    """read_session reads events/header/inherited count from persistence."""
     ctx = Context()
     engine = SessionQueryEngine(ctx, config={})
     engine._sessions = _FakeSessionsSvc({})
@@ -675,7 +679,7 @@ async def test_read_session_persistence_success() -> None:
             )
         }
     )
-    snap = await engine.readSession("s1")
+    snap = await engine.read_session("s1")
     assert snap["session"]["id"] == "s1"
     assert len(snap["events"]) == 1
     assert snap["inheritedEventCount"] == 3
@@ -687,7 +691,7 @@ def _raise_fold_surface(events: list) -> Any:
 
 @pytest.mark.asyncio
 async def test_filter_events_surface_error() -> None:
-    """filterEvents wraps a SurfaceError from its own fold as a domain error."""
+    """filter_events wraps a SurfaceError from its own fold as a domain error."""
     ctx = Context()
     engine = SessionQueryEngine(ctx, config={})
     engine._sessions = _FakeSessionsSvc(
@@ -713,20 +717,20 @@ async def test_filter_events_surface_error() -> None:
     def fold_counter(events: list) -> Any:
         calls["n"] += 1
         if calls["n"] == 1:
-            return real(events)  # readSession's fold succeeds
-        raise SurfaceError("second fold fails")  # filterEvents' fold fails
+            return real(events)  # read_session's fold succeeds
+        raise SurfaceError("second fold fails")  # filter_events' fold fails
 
     eng.fold_surface = fold_counter  # type: ignore[assignment]
     try:
         with pytest.raises(SessionQueryError):
-            await engine.filterEvents("s1", [])
+            await engine.filter_events("s1", [])
     finally:
         eng.fold_surface = real
 
 
 @pytest.mark.asyncio
 async def test_read_surface_surface_error() -> None:
-    """readSurface wraps a SurfaceError from its own fold as a domain error."""
+    """read_surface wraps a SurfaceError from its own fold as a domain error."""
     ctx = Context()
     engine = SessionQueryEngine(ctx, config={})
     engine._sessions = _FakeSessionsSvc(
@@ -752,20 +756,20 @@ async def test_read_surface_surface_error() -> None:
     def fold_counter(events: list) -> Any:
         calls["n"] += 1
         if calls["n"] == 1:
-            return real(events)  # readSession's fold succeeds
-        raise SurfaceError("second fold fails")  # readSurface's fold fails
+            return real(events)  # read_session's fold succeeds
+        raise SurfaceError("second fold fails")  # read_surface's fold fails
 
     eng.fold_surface = fold_counter  # type: ignore[assignment]
     try:
         with pytest.raises(SessionQueryError):
-            await engine.readSurface("s1")
+            await engine.read_surface("s1")
     finally:
         eng.fold_surface = real
 
 
 @pytest.mark.asyncio
 async def test_list_sessions_persistence_sid_falsy() -> None:
-    """listSessions skips persistence snapshots without a session id."""
+    """list_sessions skips persistence snapshots without a session id."""
     ctx = Context()
     engine = SessionQueryEngine(ctx, config={})
     engine._sessions = _FakeSessionsSvc({})
@@ -782,12 +786,12 @@ async def test_list_sessions_persistence_sid_falsy() -> None:
             raise AssertionError("should not open")
 
     engine._persistence = _PersistenceWithFalsyId()
-    assert await engine.listSessions() == []
+    assert await engine.list_sessions() == []
 
 
 @pytest.mark.asyncio
 async def test_trace_session_missing_parent_branch() -> None:
-    """traceSession get_parent_id returns None for an unresolvable parent."""
+    """trace_session get_parent_id returns None for an unresolvable parent."""
     ctx = Context()
     engine = SessionQueryEngine(ctx, config={})
     engine._sessions = _FakeSessionsSvc(
@@ -806,14 +810,14 @@ async def test_trace_session_missing_parent_branch() -> None:
         }
     )
     engine._persistence = None
-    trace = await engine.traceSession("s1")
+    trace = await engine.trace_session("s1")
     assert trace["complete"] is False
     assert trace["unresolvedParentId"] == "missing"
 
 
 @pytest.mark.asyncio
 async def test_trace_session_live_children() -> None:
-    """traceSession get_children finds live sessions via store.list."""
+    """trace_session get_children finds live sessions via store.list."""
     ctx = Context()
     engine = SessionQueryEngine(ctx, config={})
     engine._sessions = _FakeSessionsSvc(
@@ -843,14 +847,14 @@ async def test_trace_session_live_children() -> None:
         }
     )
     engine._persistence = None
-    trace = await engine.traceSession("s1")
+    trace = await engine.trace_session("s1")
     assert len(trace["descendants"]) == 1
     assert trace["descendants"][0]["session"]["header"]["id"] == "s2"
 
 
 @pytest.mark.asyncio
 async def test_trace_session_persistence_children() -> None:
-    """traceSession get_children finds persisted sessions via persistence.list."""
+    """trace_session get_children finds persisted sessions via persistence.list."""
     ctx = Context()
     engine = SessionQueryEngine(ctx, config={})
     engine._sessions = _FakeSessionsSvc({})
@@ -882,14 +886,14 @@ async def test_trace_session_persistence_children() -> None:
             ),
         }
     )
-    trace = await engine.traceSession("s1")
+    trace = await engine.trace_session("s1")
     assert len(trace["descendants"]) == 1
     assert trace["descendants"][0]["session"]["header"]["id"] == "s2"
 
 
 @pytest.mark.asyncio
 async def test_trace_session_store_list_exception() -> None:
-    """traceSession get_children tolerates a store listing failure."""
+    """trace_session get_children tolerates a store listing failure."""
     ctx = Context()
     engine = SessionQueryEngine(ctx, config={})
     engine._sessions = _FakeSessionsSvc(
@@ -914,13 +918,13 @@ async def test_trace_session_store_list_exception() -> None:
 
     engine._sessions.store = _SvcStoreBoom()  # type: ignore[assignment]
     engine._persistence = None
-    trace = await engine.traceSession("s1")
+    trace = await engine.trace_session("s1")
     assert trace["descendants"] == []
 
 
 @pytest.mark.asyncio
 async def test_trace_session_persistence_list_exception() -> None:
-    """traceSession get_children tolerates a persistence listing failure."""
+    """trace_session get_children tolerates a persistence listing failure."""
     ctx = Context()
     engine = SessionQueryEngine(ctx, config={})
     engine._sessions = _FakeSessionsSvc(
@@ -947,13 +951,13 @@ async def test_trace_session_persistence_list_exception() -> None:
             raise AssertionError("should not open")
 
     engine._persistence = _PersistenceListBoom()
-    trace = await engine.traceSession("s1")
+    trace = await engine.trace_session("s1")
     assert trace["descendants"] == []
 
 
 @pytest.mark.asyncio
 async def test_trace_event_persistence_success() -> None:
-    """traceEvent reads events from persistence."""
+    """trace_event reads events from persistence."""
     ctx = Context()
     engine = SessionQueryEngine(ctx, config={})
     engine._sessions = _FakeSessionsSvc({})
@@ -973,13 +977,13 @@ async def test_trace_event_persistence_success() -> None:
             )
         }
     )
-    obs = await engine.traceEvent({"sessionId": "s1", "seq": 0})
+    obs = await engine.trace_event({"sessionId": "s1", "seq": 0})
     assert obs["target"]["seq"] == 0
 
 
 @pytest.mark.asyncio
 async def test_read_event_persistence_success() -> None:
-    """readEvent reads events/header/inherited count from persistence."""
+    """read_event reads events/header/inherited count from persistence."""
     ctx = Context()
     engine = SessionQueryEngine(ctx, config={})
     engine._sessions = _FakeSessionsSvc({})
@@ -999,7 +1003,7 @@ async def test_read_event_persistence_success() -> None:
             )
         }
     )
-    win = await engine.readEvent({"sessionId": "s1", "seq": 0})
+    win = await engine.read_event({"sessionId": "s1", "seq": 0})
     assert win["session"]["id"] == "s1"
     assert win["inheritedEventCount"] == 2
     assert win["startSeq"] == 0

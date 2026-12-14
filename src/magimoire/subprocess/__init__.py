@@ -25,13 +25,10 @@ from magimoire.subprocess.retention import (
     TextRetainer,
     TextRetentionStrategy,
     describe_omitted,
-    describeOmitted,
     format_retention_notice,
-    formatRetentionNotice,
     trim_leading_continuation_utf8,
     trim_trailing_partial_utf8,
     truncate_without_splitting_surrogate_pair,
-    truncateWithoutSplittingSurrogatePair,
 )
 from magimoire.subprocess.service import (
     SubprocessExecutableNotFoundError,
@@ -91,9 +88,7 @@ __all__ = [
     "TextRetentionStrategy",
     "child_env",
     "default_spill_dir",
-    "describeOmitted",
     "describe_omitted",
-    "formatRetentionNotice",
     "format_retention_notice",
     "log_spill_failure",
     "scrubbed_parent_env",
@@ -101,7 +96,6 @@ __all__ = [
     "taskkill_process_tree",
     "trim_leading_continuation_utf8",
     "trim_trailing_partial_utf8",
-    "truncateWithoutSplittingSurrogatePair",
     "truncate_without_splitting_surrogate_pair",
     "validate_subprocess_spec",
 ]

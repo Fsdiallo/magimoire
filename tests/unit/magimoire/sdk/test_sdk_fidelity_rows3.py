@@ -81,11 +81,11 @@ class _Transport:
 
 @pytest.mark.asyncio
 async def test_encoded_image_prompt_is_durable(tmp_path: Any) -> None:
-    from magimoire.llm.service import MockLlmAdapter, MockLLMProvider
+    from magimoire.llm.service import MockLlmAdapter
 
     ctx = create_harness(storage_dir=tmp_path)
     await ctx.flush()
-    ctx.llm.register_provider("mock", MockLLMProvider())
+
     ctx.llm.register_adapter(["mock"], MockLlmAdapter())
     transport = _Transport()
     server = SdkJsonRpcServer(ctx, transport)
@@ -342,11 +342,11 @@ async def test_query_activity_no_waiter() -> None:
 
 @pytest.mark.asyncio
 async def test_prompt_image_shape_validation(tmp_path: Any) -> None:
-    from magimoire.llm.service import MockLlmAdapter, MockLLMProvider
+    from magimoire.llm.service import MockLlmAdapter
 
     ctx = create_harness(storage_dir=tmp_path)
     await ctx.flush()
-    ctx.llm.register_provider("mock", MockLLMProvider())
+
     ctx.llm.register_adapter(["mock"], MockLlmAdapter())
     server = SdkJsonRpcServer(ctx, _Transport())
     await server.handle_request(

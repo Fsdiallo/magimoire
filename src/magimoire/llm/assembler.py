@@ -172,13 +172,6 @@ class BlockAssembler:
         """Replay metadata aligned with blocks(), or None if lengths disagree."""
         return self._assembled()[1]
 
-    @property
-    def replayState(self) -> ReplayEnvelope | None:
-        """CamelCase alias for replay_state."""
-        return self.replay_state
-
     def message(self, source: Mapping[str, Any]) -> dict[str, Any]:
         """Assemble a frozen assistant message carrying the caller's attribution."""
         return create_assistant_message({"content": self.blocks(), "source": source})
-
-    interruptedBlocks = interrupted_blocks

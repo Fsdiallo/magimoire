@@ -24,7 +24,7 @@ from magimoire.spill.service import (
     SpillRef,
     SpillStore,
 )
-from magimoire.spill.store import privateRoot
+from magimoire.spill.store import private_root
 
 logger = logging.getLogger("magimoire.spill")
 
@@ -80,13 +80,13 @@ class LocalSpillStore(SpillStore):
             "root": root,
             "cleanupPeriodDays": cleanup_days,
         }
-        self.root = os.path.abspath(root) if root else privateRoot()
+        self.root = os.path.abspath(root) if root else private_root()
 
-    async def saveText(self, input: SaveTextSpill) -> SpillRef:
+    async def save_text(self, input: SaveTextSpill) -> SpillRef:
         """Persist ``input.content`` to a session-scoped spill artifact."""
-        from magimoire.spill.store import saveTextFile
+        from magimoire.spill.store import save_text_file
 
-        saved = saveTextFile(
+        saved = save_text_file(
             {
                 "root": self.root,
                 "sessionId": input["owner"]["sessionId"],

@@ -1,0 +1,19 @@
+- [0001-event-sourced-sessions-with-compaction-seam.md](0001-event-sourced-sessions-with-compaction-seam.md) — Event-Sourced Sessions with Compaction Seam
+- [0002-zero-builtin-domain-tools-and-providers.md](0002-zero-builtin-domain-tools-and-providers.md) — Zero Built-in Domain Tools and Providers in Core Runtime
+- [0003-cooperative-cancellation-via-abort-signal.md](0003-cooperative-cancellation-via-abort-signal.md) — Cooperative Turn Cancellation via AbortSignal
+- [0004-strict-quality-gates-100-coverage-and-mypy.md](0004-strict-quality-gates-100-coverage-and-mypy.md) — Strict Quality Gates: 100% Coverage and Mypy Typing
+- [0005-profile-bootstrapping-and-decoupled-cli.md](0005-profile-bootstrapping-and-decoupled-cli.md) — Profile Bootstrapping and Decoupled CLI Architecture
+- [0006-asynchronous-generator-model-streaming-protocol.md](0006-asynchronous-generator-model-streaming-protocol.md) — Asynchronous Generator Model Streaming Protocol
+- [0007-two-layer-invariant-prompt-scaffolding.md](0007-two-layer-invariant-prompt-scaffolding.md) — Two-Layer Invariant Prompt Scaffolding
+- [0008-process-tree-management-and-bounded-output-buffering.md](0008-process-tree-management-and-bounded-output-buffering.md) — Process Tree Management and In-Memory Bounded Shell Execution
+- [0009-centralized-approval-service-and-serialization-mutex.md](0009-centralized-approval-service-and-serialization-mutex.md) — Centralized Approval Service and Serialization Mutex
+- [0010-deterministic-four-tier-configuration-layer-resolution.md](0010-deterministic-four-tier-configuration-layer-resolution.md) — Deterministic 4-Tier Configuration Layer Resolution
+- [0011-workspace-trust-gate-and-guard-reconciliation.md](0011-workspace-trust-gate-and-guard-reconciliation.md) — Workspace Trust Gate and Guard Reconciliation
+- [0012-tier-1-provider-substrate-in-harness.md](0012-tier-1-provider-substrate-in-harness.md) — Tier 1 Provider Substrate in Harness
+- [0022-supersede-zero-builtin-domain-tools-base-bundle-in-harness.md](0022-supersede-zero-builtin-domain-tools-base-bundle-in-harness.md) — Supersede ADR 0002: base-bundle domain tools belong in magitech-harness
+- [0023-subagent-tool-names-and-compatibility-aliases.md](0023-subagent-tool-names-and-compatibility-aliases.md) — Subagent tool names and compatibility aliases
+- [0024-remove-compatibility-aliases.md](0024-remove-compatibility-aliases.md) — Remove the subagent compatibility aliases
+- [0025-full-surface-parity-and-the-divergence-gate.md](0025-full-surface-parity-and-the-divergence-gate.md) — Full-surface parity scope and the divergence gate
+- [0026-model-authored-tool-call-reason.md](0026-model-authored-tool-call-reason.md) — Model-authored reason on every tool call
+- [0027-python-native-typed-host-capabilities.md](0027-python-native-typed-host-capabilities.md) — Python-native typed host capabilities supersede the tytert artifacts
+- [0028-collapse-llm-interface-to-the-adapter-seam.md](0028-collapse-llm-interface-to-the-adapter-seam.md) — Collapse the LLM interface to the adapter seam

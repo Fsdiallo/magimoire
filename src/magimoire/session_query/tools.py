@@ -106,7 +106,7 @@ async def _dispatch_query(
     offset = _bounded_offset(args.get("offset"))
 
     if action == "list_sessions":
-        records = await engine.listSessions(signal=signal)
+        records = await engine.list_sessions(signal=signal)
         session_page = records[offset : offset + limit]
         return {
             "ok": True,
@@ -118,7 +118,7 @@ async def _dispatch_query(
     sid = _require_session_id(args)
 
     if action == "read_session":
-        snapshot = await engine.readSession(sid)
+        snapshot = await engine.read_session(sid)
         events = snapshot["events"]
         include_events = bool(args.get("include_events", False))
         sliced = (
@@ -149,7 +149,7 @@ async def _dispatch_query(
             if not isinstance(raw_text, str) or not raw_text.strip():
                 raise ToolArgsError(["text_query must be a non-empty string"])
             filters.append({"kind": "text", "text": raw_text})
-        docs = await engine.filterEvents(sid, filters)
+        docs = await engine.filter_events(sid, filters)
         doc_page = docs[offset : offset + limit]
         return {
             "ok": True,
@@ -163,7 +163,7 @@ async def _dispatch_query(
         seq = args.get("seq")
         if isinstance(seq, bool) or not isinstance(seq, int) or seq < 0:
             raise ToolArgsError(["seq must be a non-negative integer"])
-        window = await engine.readEvent(
+        window = await engine.read_event(
             {"sessionId": sid, "seq": seq, "before": 0, "after": 0}, signal=signal
         )
         return {
@@ -177,7 +177,7 @@ async def _dispatch_query(
         }
 
     if action == "read_surface":
-        surface = await engine.readSurface(sid)
+        surface = await engine.read_surface(sid)
         surface_events = surface["events"]
         return {
             "ok": True,
@@ -191,11 +191,11 @@ async def _dispatch_query(
         }
 
     if action == "trace_session":
-        lineage = await engine.traceSession(sid, signal=signal)
+        lineage = await engine.trace_session(sid, signal=signal)
         return {"ok": True, "action": action, "lineage": copy.deepcopy(lineage)}
 
     # action == "read_title"
-    title = await engine.readTitle(sid, signal=signal)
+    title = await engine.read_title(sid, signal=signal)
     return {
         "ok": True,
         "action": action,

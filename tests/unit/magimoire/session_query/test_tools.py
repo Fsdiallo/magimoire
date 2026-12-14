@@ -19,11 +19,11 @@ from magimoire.session_query.tools import (
     _serialize_event,
     apply,
 )
-from magimoire.tools.service import ToolService
+from magimoire.tools.service import ToolsService
 
 
 def _run_tool_ctx(ctx: Context) -> None:
-    ToolService(ctx)
+    ToolsService(ctx)
 
 
 @pytest.mark.asyncio

@@ -136,7 +136,7 @@ async def test_run_code_nested_cap_unknown_tool_spill_and_apply() -> None:
     assert result["result"] == "ok"
 
     class _Spill:
-        async def saveText(self, _value: dict[str, Any]) -> dict[str, Any]:
+        async def save_text(self, _value: dict[str, Any]) -> dict[str, Any]:
             return {"locator": "spill://rc", "bytes": 1, "retrievalHint": "read"}
 
     class _SpillCtx(_Ctx):

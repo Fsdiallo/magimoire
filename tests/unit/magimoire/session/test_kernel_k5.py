@@ -19,7 +19,7 @@ from animas import Context
 from animas.profile_yaml import dump_yaml, load_yaml
 
 import magimoire
-from magimoire import MockLLMProvider, check_bundle_entries, create_harness
+from magimoire import check_bundle_entries, create_harness
 from magimoire.llm.service import LLMService, MockLlmAdapter
 from magimoire.session.events import EventType
 from magimoire.session.projection_registry import SessionProjectionRegistry
@@ -52,7 +52,7 @@ class _MockProviderComponent:
     inject: ClassVar[list[str]] = ["llm"]
 
     def __init__(self, ctx: Context) -> None:
-        ctx.llm.register_provider("mock", MockLLMProvider())
+
         ctx.llm.register_adapter(["mock"], MockLlmAdapter())
 
 
@@ -63,7 +63,8 @@ def _manual_ctx() -> Context:
     SessionService(ctx)
     SessionTitleService(ctx, dict(_TITLE_CONFIG))
     llm = LLMService(ctx)
-    llm.register_provider("mock", MockLLMProvider())
+    llm.register_adapter(["mock"], MockLlmAdapter())
+
     return ctx
 
 

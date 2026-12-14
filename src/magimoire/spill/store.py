@@ -18,7 +18,7 @@ from typing import Any, TypedDict
 DEFAULT_ROOT_PREFIX = "magitech-spill-"
 
 
-def isErrno(error: Any, code: str) -> bool:
+def is_errno(error: Any, code: str) -> bool:
     """Test a caught value for a POSIX system error code."""
     return isinstance(error, OSError) and error.errno == getattr(errno, code, -1)
 
@@ -26,7 +26,7 @@ def isErrno(error: Any, code: str) -> bool:
 _default_root: str | None = None
 
 
-def privateRoot() -> str:
+def private_root() -> str:
     """Return the lazily-created private per-process spill root."""
     global _default_root
     if _default_root is None:
@@ -34,7 +34,7 @@ def privateRoot() -> str:
     return _default_root
 
 
-def encodeSegment(raw: str) -> str:
+def encode_segment(raw: str) -> str:
     """Encode an arbitrary string as one safe path segment.
 
     Each code unit is kept literal (``[A-Za-z0-9._-]``, minus ``~``) or escaped
@@ -64,7 +64,7 @@ def encodeSegment(raw: str) -> str:
     return "".join(out)
 
 
-def sessionDir(root: str, sessionId: str) -> str:
+def session_dir(root: str, sessionId: str) -> str:
     """Derive the stable session-scoped directory under a spill root."""
     hash_hex = hashlib.sha256(sessionId.encode("utf-8")).hexdigest()[:12]
     return os.path.join(root, f"session-{hash_hex}")
@@ -91,7 +91,7 @@ def _write_to_fd(fd: int, data: bytes) -> int:
     return os.write(fd, data)
 
 
-def saveTextFile(options: SaveTextOptions) -> SavedText:
+def save_text_file(options: SaveTextOptions) -> SavedText:
     """Write text to a fresh owner-only (0600) file below its session dir.
 
     Args:
@@ -100,10 +100,10 @@ def saveTextFile(options: SaveTextOptions) -> SavedText:
     Returns:
         The saved absolute path and UTF-8 byte length.
     """
-    directory = sessionDir(options["root"], options["sessionId"])
+    directory = session_dir(options["root"], options["sessionId"])
     data = options["content"].encode("utf-8")
     while True:
-        name = f"{os.urandom(6).hex()}-{encodeSegment(options['suggestedName'])}"
+        name = f"{os.urandom(6).hex()}-{encode_segment(options['suggestedName'])}"
         path = os.path.join(directory, name)
         try:
             os.makedirs(directory, mode=0o700, exist_ok=True)

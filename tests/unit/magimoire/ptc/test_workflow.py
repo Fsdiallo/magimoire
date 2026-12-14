@@ -11,7 +11,7 @@ import pytest
 
 from magimoire import Context, create_harness
 from magimoire.agent.cancellation import AbortSignal
-from magimoire.llm.service import MockLlmAdapter, MockLLMProvider
+from magimoire.llm.service import MockLlmAdapter
 from magimoire.ptc.protocol import HOOKS, frame
 from magimoire.ptc.runtime import PtcRunResult, PtcRuntime, _validated_result
 from magimoire.ptc.workflow import (
@@ -231,7 +231,7 @@ async def test_workflow_validation_and_engine(tmp_path: Path) -> None:
 
     ctx = create_harness(storage_dir=tmp_path)
     await ctx.flush()
-    ctx.llm.register_provider("mock", MockLLMProvider())
+
     ctx.llm.register_adapter(["mock"], MockLlmAdapter())
     session = ctx.sessions.create("wf-session")
 
@@ -298,7 +298,7 @@ async def test_workflow_events_and_caps(
 ) -> None:
     ctx = create_harness(storage_dir=tmp_path)
     await ctx.flush()
-    ctx.llm.register_provider("mock", MockLLMProvider())
+
     ctx.llm.register_adapter(["mock"], MockLlmAdapter())
     session = ctx.sessions.create("progress")
 

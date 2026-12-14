@@ -1,4 +1,4 @@
-# 0025. Full-surface parity scope and the divergence gate
+# D-025 — Full-surface parity scope and the divergence gate
 
 Date: 2026-11-28
 Status: accepted (user decision, evidence-backed)

@@ -11,7 +11,7 @@ from animas import Context
 from magimoire import create_harness
 from magimoire.agent.cancellation import AbortSignal
 from magimoire.session.events import ToolCallData
-from magimoire.tools.service import ToolService
+from magimoire.tools.service import ToolsService
 from magimoire.tools.terminal import TERMINAL_SECTION_TEXT, apply
 
 
@@ -290,7 +290,7 @@ async def test_terminal_tool_sandbox_and_validation(
 
     # Standalone Context without terminal/sandboxPolicy/workingDirectory/systemPrompt
     bare = Context()
-    ToolService(bare)
+    ToolsService(bare)
     disposers = apply(bare)
     assert len(disposers) == 1
     svc = bare.get("terminal")

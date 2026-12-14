@@ -22,7 +22,7 @@ class StubStore(SpillStore):
         super().__init__(ctx)
         self.last: SaveTextSpill | None = None
 
-    async def saveText(self, input: SaveTextSpill) -> SpillRef:
+    async def save_text(self, input: SaveTextSpill) -> SpillRef:
         self.last = input
         return SpillRef(
             locator=SpillLocator(f"/stub/{input['suggestedName']}"),
@@ -54,7 +54,7 @@ async def test_spill_store_registers_and_saves_text() -> None:
 
     store = ctx.get("spillStore", None, strict=False)
     assert isinstance(store, StubStore)
-    ref = await store.saveText(_request("hello"))
+    ref = await store.save_text(_request("hello"))
     assert ref == {
         "locator": "/stub/web_fetch.txt",
         "bytes": 5,
@@ -98,8 +98,8 @@ async def test_spill_store_releases_on_disposal() -> None:
 
 @pytest.mark.asyncio
 async def test_spill_store_save_text_raises_not_implemented() -> None:
-    """The abstract SpillStore.saveText raises NotImplementedError."""
+    """The abstract SpillStore.save_text raises NotImplementedError."""
     ctx = Context()
     store = SpillStore(ctx)
     with pytest.raises(NotImplementedError):
-        await store.saveText(_request("hello"))
+        await store.save_text(_request("hello"))

@@ -8,7 +8,6 @@ eligible human message.
 
 from __future__ import annotations
 
-import asyncio
 from typing import Any, Literal
 
 from animas import Context, Disposer
@@ -24,6 +23,7 @@ from magimoire.session.title_first_prompt import (
     system_prompt,
     title_from_response,
 )
+from magimoire.session.title_llm import TitleLlm, execute_title_llm
 
 ALL_PROMPTS_PROVIDER_ID = "session-title-all-prompts-llm"
 
@@ -36,7 +36,7 @@ class AllPromptsTitleProvider:
     def __init__(
         self,
         config: Any,
-        llm: Any,
+        llm: TitleLlm,
         provider_id: str = ALL_PROMPTS_PROVIDER_ID,
     ) -> None:
         self._config = resolve_first_prompt_config(config)
@@ -79,21 +79,15 @@ class AllPromptsTitleProvider:
             },
         )
         request.signal.throw_if_aborted()
-        try:
-            response = await asyncio.wait_for(
-                self._llm.call(
-                    messages=messages,
-                    system_prompt=system,
-                    model=f"{route['provider']}/{route['model']}",
-                    max_tokens=self._config.max_output_tokens,
-                ),
-                timeout=self._config.timeout_ms / 1000,
-            )
-        except TimeoutError as error:
-            raise TimeoutError(
-                "session-title-llm: title model request timed out after "
-                f"{self._config.timeout_ms} ms"
-            ) from error
+        response = await execute_title_llm(
+            self._llm,
+            route=route,
+            system=system,
+            messages=messages,
+            max_output_tokens=self._config.max_output_tokens,
+            timeout_ms=self._config.timeout_ms,
+            signal=request.signal,
+        )
         request.signal.throw_if_aborted()
         return {
             "title": title_from_response(response),

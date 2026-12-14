@@ -40,7 +40,7 @@
   name: magimoire.system_prompt.service:SystemPromptService
   config: {}
 - id: tools
-  name: magimoire.tools.service:ToolService
+  name: magimoire.tools.service:ToolsService
   config: {}
 - id: tool-executor-native
   name: magimoire.tools.native_executor:apply

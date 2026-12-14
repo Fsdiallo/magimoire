@@ -15,7 +15,7 @@ from magimoire.acp.mcp import (
     resolve_configs,
 )
 from magimoire.acp.server import AcpServer
-from magimoire.llm.service import MockLlmAdapter, MockLLMProvider
+from magimoire.llm.service import MockLlmAdapter
 from magimoire.sdk.protocol import JsonRpcLineTransport
 
 
@@ -156,7 +156,7 @@ async def test_mount_and_session_integration(tmp_path: Path) -> None:
 
     ctx = create_harness(storage_dir=tmp_path)
     await ctx.flush()
-    ctx.llm.register_provider("mock", MockLLMProvider())
+
     ctx.llm.register_adapter(["mock"], MockLlmAdapter())
     transport = JsonRpcLineTransport(asyncio.StreamReader(), _Writer())  # type: ignore[arg-type]
     server = AcpServer(ctx, transport, {"provider": "mock", "model": "mock"})
@@ -225,7 +225,7 @@ async def test_mount_seam_fail_closed_and_teardown(tmp_path: Path) -> None:
 
     ctx = create_harness(storage_dir=tmp_path)
     await ctx.flush()
-    ctx.llm.register_provider("mock", MockLLMProvider())
+
     ctx.llm.register_adapter(["mock"], MockLlmAdapter())
     transport = JsonRpcLineTransport(asyncio.StreamReader(), _Writer())  # type: ignore[arg-type]
     server = AcpServer(ctx, transport, {"provider": "mock", "model": "mock"})
@@ -271,7 +271,7 @@ async def test_close_unknown_acp_session(tmp_path: Path) -> None:
 
     ctx = create_harness(storage_dir=tmp_path)
     await ctx.flush()
-    ctx.llm.register_provider("mock", MockLLMProvider())
+
     ctx.llm.register_adapter(["mock"], MockLlmAdapter())
     transport = JsonRpcLineTransport(asyncio.StreamReader(), _Writer())  # type: ignore[arg-type]
     server = AcpServer(ctx, transport, {"provider": "mock", "model": "mock"})
@@ -284,7 +284,7 @@ async def test_close_without_mcp_seam(tmp_path: Path, monkeypatch: Any) -> None:
 
     ctx = create_harness(storage_dir=tmp_path)
     await ctx.flush()
-    ctx.llm.register_provider("mock", MockLLMProvider())
+
     ctx.llm.register_adapter(["mock"], MockLlmAdapter())
     transport = JsonRpcLineTransport(asyncio.StreamReader(), _Writer())  # type: ignore[arg-type]
     server = AcpServer(ctx, transport, {"provider": "mock", "model": "mock"})
@@ -310,7 +310,7 @@ async def test_mount_teardown_on_agent_failure(
 
     ctx = create_harness(storage_dir=tmp_path)
     await ctx.flush()
-    ctx.llm.register_provider("mock", MockLLMProvider())
+
     ctx.llm.register_adapter(["mock"], MockLlmAdapter())
     transport = JsonRpcLineTransport(asyncio.StreamReader(), _Writer())  # type: ignore[arg-type]
     server = AcpServer(ctx, transport, {"provider": "mock", "model": "mock"})
@@ -410,7 +410,7 @@ async def test_session_close_disposes_mcp_clients(tmp_path: Path) -> None:
 
     ctx = create_harness(storage_dir=tmp_path)
     await ctx.flush()
-    ctx.llm.register_provider("mock", MockLLMProvider())
+
     ctx.llm.register_adapter(["mock"], MockLlmAdapter())
     transport = JsonRpcLineTransport(asyncio.StreamReader(), _Writer())  # type: ignore[arg-type]
     server = AcpServer(ctx, transport, {"provider": "mock", "model": "mock"})
@@ -450,7 +450,7 @@ async def test_session_new_resume_failure_disposes_mcp(
 
     ctx = create_harness(storage_dir=tmp_path)
     await ctx.flush()
-    ctx.llm.register_provider("mock", MockLLMProvider())
+
     ctx.llm.register_adapter(["mock"], MockLlmAdapter())
     transport = JsonRpcLineTransport(asyncio.StreamReader(), _Writer())  # type: ignore[arg-type]
     server = AcpServer(ctx, transport, {"provider": "mock", "model": "mock"})

@@ -932,36 +932,41 @@ async def main_async(argv: list[str] | None = None) -> int:
             except (OSError, ValueError) as exc:
                 print(f"magi: invalid script: {exc}", file=sys.stderr)
                 return 1
-            # Title generation uses the legacy llm.call path, so keep a provider.
             explicit_mock = args.mock or _env_mock_forced()
             _emit_provider_key_notices(ctx)
             if explicit_mock:
-                # Explicit mock opt-in wins even if a provider is already mounted.
-                from magimoire.llm.service import MockLLMProvider
-
-                ctx.llm.register_provider("mock", MockLLMProvider())
+                # The mock adapter is registered by LLMService.__init__ when
+                # MAGITECH_MOCK is set (which the CLI publishes for --mock),
+                # so no cli-side registration is needed here.
                 print(
                     "magi: offline mock provider forced via --mock/MAGITECH_MOCK",
                     file=sys.stderr,
                 )
-            elif not ctx.llm.providers and not ctx.llm.list_providers():
+            elif not ctx.llm.list_providers():
                 print(
                     "magi: no LLM provider configured; using offline mock provider",
                     file=sys.stderr,
                 )
-            if script_spec.provider not in {p["id"] for p in ctx.llm.list_providers()}:
+            from magimoire.llm.service import MockLlmAdapter
+
+            existing_adapter = ctx.llm.adapter_for(script_spec.provider)
+            if existing_adapter is None:
                 ctx.llm.register_adapter(
                     [script_spec.provider], ScriptedLlmAdapter(script_spec)
+                )
+            elif isinstance(existing_adapter, MockLlmAdapter):
+                # --mock pre-registers the mock adapter for this provider;
+                # the script must win for its own provider, not be skipped.
+                ctx.llm.register_adapter(
+                    [script_spec.provider],
+                    ScriptedLlmAdapter(script_spec),
+                    replace=True,
                 )
         else:
             if not ctx.llm.list_providers():
                 await _auto_mount_configured_lanes(ctx)
             explicit_mock = args.mock or _env_mock_forced()
             if explicit_mock:
-                # Explicit mock opt-in wins even after LANE auto-mount.
-                from magimoire.llm.service import MockLLMProvider
-
-                ctx.llm.register_provider("mock", MockLLMProvider())
                 # The mock adapter is registered by LLMService.__init__ when
                 # MAGITECH_MOCK is set (which the CLI publishes for --mock) and
                 # re-registered across llm fiber reloads, so no cli-side
@@ -970,20 +975,19 @@ async def main_async(argv: list[str] | None = None) -> int:
                     "magi: offline mock provider forced via --mock/MAGITECH_MOCK",
                     file=sys.stderr,
                 )
-            elif not ctx.llm.providers and not ctx.llm.list_providers():
+            elif not ctx.llm.list_providers():
                 _emit_provider_key_notices(ctx)
                 print(
                     "magi: no LLM provider configured; using offline mock provider",
                     file=sys.stderr,
                 )
-                from magimoire.llm.service import MockLlmAdapter, MockLLMProvider
+                from magimoire.llm.service import MockLlmAdapter
 
-                ctx.llm.register_provider("mock", MockLLMProvider())
                 # register_adapter runs _commit_routes synchronously inside
                 # ctx.effect, populating _adapters before this call returns.
                 # The llm/adapters-updated notify has no production listener,
                 # so it cannot reload the llm fiber and reset _adapters here.
-                # The elif guard (no providers/adapters) guarantees mock is not
+                # The elif guard (no adapters) guarantees mock is not
                 # already registered, so duplicate-registration is impossible.
                 ctx.llm.register_adapter(["mock"], MockLlmAdapter())
 

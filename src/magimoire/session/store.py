@@ -693,8 +693,6 @@ class Session:
             return None
         return self.events[seq]
 
-    eventAt = event_at
-
     def snapshot_events(
         self,
         from_seq: int = 0,
@@ -703,8 +701,6 @@ class Session:
         """Return a shallow snapshot of a half-open event sequence range."""
         end = len(self.events) if to_seq_exclusive is None else to_seq_exclusive
         return list(self.events[max(0, from_seq) : max(0, end)])
-
-    snapshotEvents = snapshot_events
 
     @classmethod
     def load(

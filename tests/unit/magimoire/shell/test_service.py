@@ -18,7 +18,7 @@ from magimoire.shell.service import (
     _read_bounded_stream,
 )
 from magimoire.system_prompt.service import SystemPromptService
-from magimoire.tools.service import ToolService
+from magimoire.tools.service import ToolsService
 
 
 @pytest.mark.asyncio
@@ -56,7 +56,7 @@ async def test_shell_service_does_not_register_tools() -> None:
     """Verifies LocalShellService strictly acts as an execution backend with zero domain tools."""
     ctx = Context()
     ctx.use(SystemPromptService)
-    ctx.use(ToolService)
+    ctx.use(ToolsService)
     ctx.use(LocalShellService)
     await ctx.flush()
 

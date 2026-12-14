@@ -116,13 +116,10 @@ class LocalPwshExecutor(SubprocessShellExecutor):
         return await self.execute_argv(spec, self.argv(spec))
 
 
-PwshLocalExecutor = LocalPwshExecutor
-
 __all__ = [
     "ENCODING_PREAMBLE",
     "ENV_OVERRIDES",
     "LocalPwshExecutor",
-    "PwshLocalExecutor",
     "assert_serviceable_pwsh_config",
     "candidate_pwsh_paths",
     "resolve_pwsh_path",

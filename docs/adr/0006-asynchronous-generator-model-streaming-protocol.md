@@ -1,4 +1,4 @@
-# 0006. Asynchronous Generator Model Streaming Protocol
+# D-006 — Asynchronous Generator Model Streaming Protocol
 
 Date: 2026-11-07
 Status: accepted
