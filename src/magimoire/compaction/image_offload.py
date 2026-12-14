@@ -5,7 +5,7 @@ Ports ``@deepseek-ai/dsh-compaction-image-offload`` from the pinned dsh source
 route fails a request with ``IMAGE_OFFLOAD_REQUIRED``, a durable
 ``image/offload`` decision selects the oldest retained input occurrences and
 the request is retried. Every later request renders those occurrences as
-placeholder text through the existing ``ctx.llm`` projection.
+placeholder text through the session surface fold.
 """
 
 from __future__ import annotations
@@ -15,121 +15,6 @@ from typing import Any
 from animas import Context, EventMode
 
 from magimoire.llm.error import IMAGE_OFFLOAD_REQUIRED_CODE
-from magimoire.session.events import SessionEvent
-from magimoire.session.surface import (
-    MessageProjection,
-    MessageProjectionContext,
-)
-
-
-def offload_message_images(
-    message: dict[str, Any], indexes: list[int]
-) -> dict[str, Any]:
-    """Mark selected image occurrences as offloaded without changing identity."""
-    content = message.get("content")
-    if not isinstance(content, list):
-        raise TypeError("image/offload: message.content must be an array")
-    image_index = 0
-    selected = 0
-    rewritten: list[Any] | None = None
-    for position, block in enumerate(content):
-        projected = block
-        if isinstance(block, dict) and block.get("type") == "image":
-            if selected < len(indexes) and image_index == indexes[selected]:
-                if block.get("offloaded") is True:
-                    raise ValueError(
-                        f"image/offload: image index {image_index} is already offloaded"
-                    )
-                projected = {**block, "offloaded": True}
-                selected += 1
-            image_index += 1
-        if projected is not block:
-            if rewritten is None:
-                rewritten = list(content[:position])
-            rewritten.append(projected)
-        elif rewritten is not None:
-            rewritten.append(block)
-    if selected != len(indexes):
-        raise ValueError(
-            f"image/offload: image index {indexes[selected] if selected < len(indexes) else '?'} does not exist"
-        )
-    return {**message, "content": content if rewritten is None else rewritten}
-
-
-class ImageOffloadProjection:
-    """Durable, browser-safe interpretation of one ``image/offload`` decision."""
-
-    type = "image/offload"
-
-    def project(
-        self, event: SessionEvent, context: MessageProjectionContext
-    ) -> dict[int, dict[str, Any]]:
-        data = event.payload
-        if (
-            not isinstance(data, dict)
-            or set(data) != {"targets"}
-            or not isinstance(data["targets"], list)
-            or not data["targets"]
-        ):
-            raise ValueError(
-                "image/offload: data must contain a nonempty targets array"
-            )
-        nodes = set(context.nodes)
-        messages: dict[int, dict[str, Any]] = {}
-        for target in data["targets"]:
-            if (
-                not isinstance(target, dict)
-                or set(target) != {"seq", "imageIndexes"}
-                or not _is_index(target["seq"])
-                or not isinstance(target["imageIndexes"], list)
-                or not target["imageIndexes"]
-            ):
-                raise ValueError(
-                    "image/offload: each target must contain a seq and nonempty imageIndexes"
-                )
-            seq = target["seq"]
-            if seq in messages:
-                raise ValueError(f"image/offload: duplicate target seq {seq}")
-            if seq not in nodes:
-                raise ValueError(
-                    f"image/offload: target seq {seq} is not a current surface node"
-                )
-            offset = seq - context.base_seq
-            if offset < 0 or offset >= len(context.events):
-                raise ValueError(
-                    f"image/offload: target seq {seq} is outside the projection window"
-                )
-            source = context.events[offset]
-            if source.type not in ("user/message", "tool/result"):
-                raise ValueError(
-                    f"image/offload: target seq {seq} must be user/message or tool/result"
-                )
-            previous = -1
-            for index in target["imageIndexes"]:
-                if not _is_index(index) or index <= previous:
-                    raise ValueError(
-                        "image/offload: imageIndexes must be strictly increasing non-negative safe integers"
-                    )
-                previous = index
-            message = context.messages.get(seq)
-            if message is None:
-                payload = source.payload
-                message = (
-                    payload if source.type == "user/message" else payload.get("message")
-                )
-            if not isinstance(message, dict):
-                raise TypeError(f"image/offload: target seq {seq} has no message")
-            messages[seq] = offload_message_images(message, target["imageIndexes"])
-        return messages
-
-
-def _is_index(value: Any) -> bool:
-    return (
-        isinstance(value, int)
-        and not isinstance(value, bool)
-        and value >= 0
-        and value <= 2**53 - 1
-    )
 
 
 def offload_oldest_images(
@@ -166,18 +51,9 @@ def offload_oldest_images(
     return True
 
 
-IMAGE_OFFLOAD_PROJECTION: MessageProjection = ImageOffloadProjection()
-
-
 def apply(ctx: Context, config: dict[str, Any] | None = None, **kwargs: Any) -> None:
-    """Register the projection and install the request-error recovery listener."""
+    """Install the request-error recovery listener for image offload."""
     del config, kwargs
-    dispose_projection = ctx.sessions.store.register_message_projection(
-        IMAGE_OFFLOAD_PROJECTION
-    )
-    ctx.effect(
-        lambda: dispose_projection, "compaction-image-offload: remove projection"
-    )
 
     def _on_error(payload: dict[str, Any], next_fn: Any) -> Any:
         failure = payload.get("failure")
@@ -207,10 +83,7 @@ def apply(ctx: Context, config: dict[str, Any] | None = None, **kwargs: Any) -> 
 apply.inject = ["sessions"]  # type: ignore[attr-defined]
 
 __all__ = [
-    "IMAGE_OFFLOAD_PROJECTION",
     "IMAGE_OFFLOAD_REQUIRED_CODE",
-    "ImageOffloadProjection",
     "apply",
-    "offload_message_images",
     "offload_oldest_images",
 ]

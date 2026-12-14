@@ -60,7 +60,6 @@ from magimoire.session.repair import (
 )
 from magimoire.session.request_header import fold_request_header
 from magimoire.session.surface import (
-    MessageProjection,
     SurfaceError,
     SurfaceManager,
     derive_event_message,
@@ -72,10 +71,7 @@ from magimoire.session.tool_history import ToolHistoryProjection
 logger = logging.getLogger("harness.session")
 
 
-def derive_messages(
-    events: list[SessionEvent],
-    projections: list[MessageProjection] | None = None,
-) -> list[dict[str, Any]]:
+def derive_messages(events: list[SessionEvent]) -> list[dict[str, Any]]:
     """Project current model-visible messages from a session log.
 
     Pure function over the surface fold: one derived message per
@@ -83,7 +79,7 @@ def derive_messages(
     no synthesis, no slicing. The returned messages are detached
     copies of the stored messages; the caller may mutate them freely.
     """
-    fold = fold_surface(events, projections)
+    fold = fold_surface(events)
     messages: list[dict[str, Any]] = []
     for seq in fold.nodes:
         message = derive_event_message(events[seq], fold.projected_messages)
@@ -195,11 +191,10 @@ class Session:
         header: dict[str, Any] | None = None,
         inherited_event_count: int | None = None,
         event_state: str = "snapshot",
-        projections: list[MessageProjection] | None = None,
     ) -> None:
         self.session_id = session_id
         self.events: list[SessionEvent] = []
-        self._surface_manager = SurfaceManager(self.events, projections)
+        self._surface_manager = SurfaceManager(self.events)
         # Incremental request-fold watermarks: each fold consumes only
         # events appended since its last read, starting from 0 so a
         # restored log (including inherited events) folds exactly like
@@ -370,7 +365,6 @@ class Session:
         seed: list[SessionEvent] | None = None,
         header: dict[str, Any] | None = None,
         inherited_event_count: int | None = None,
-        projections: list[MessageProjection] | None = None,
     ) -> Session:
         """Create a detached session, snapshotting borrowed seed events."""
         return cls(
@@ -379,7 +373,6 @@ class Session:
             header=header,
             inherited_event_count=inherited_event_count,
             event_state="snapshot",
-            projections=projections,
         )
 
     @classmethod
@@ -390,7 +383,6 @@ class Session:
         header: dict[str, Any],
         inherited_event_count: int,
         event_state: str,
-        projections: list[MessageProjection] | None = None,
     ) -> Session:
         """Restore a detached session, adopting independently owned events.
 
@@ -409,7 +401,6 @@ class Session:
             header=header,
             inherited_event_count=inherited_event_count,
             event_state=event_state,
-            projections=projections,
         )
 
     def _commit_marker(self, data: dict[str, Any]) -> None:
@@ -706,7 +697,6 @@ class Session:
     def load(
         cls,
         storage_path: Path,
-        projections: list[MessageProjection] | None = None,
     ) -> Session:
         """Load a session from one stored log file.
 
@@ -716,12 +706,10 @@ class Session:
         silently truncated or repaired. A missing, empty, or blank-only
         file raises not-found instead of synthesizing an empty session.
         The stored header is authoritative for the session id. Unknown
-        ignorable events are carried opaquely. A log holding
-        ``image/offload`` needs its message projection supplied here, or
-        the fold refuses the event. The returned session is detached and
-        in-memory only: nothing written here reaches a durable log, and
-        a migrated log refuses append until it is republished through
-        the backend.
+        ignorable events are carried opaquely. ``image/offload`` events
+        fold internally. The returned session is detached and in-memory
+        only: nothing written here reaches a durable log, and a migrated
+        log refuses append until it is republished through the backend.
         """
         if not storage_path.exists() or storage_path.stat().st_size == 0:
             raise SessionPersistenceNotFoundError(str(storage_path))
@@ -739,7 +727,6 @@ class Session:
             header,
             inherited,
             "shared-frozen",
-            projections=projections,
         )
         sess._on_disk_current = on_disk_current
         return sess
@@ -1032,33 +1019,7 @@ class SessionStore:
         self._ctx = ctx
         self._sessions: dict[str, _StoreAttachment] = {}
         self._counter = 0
-        self._projections: list[MessageProjection] = []
         self._detaches: dict[str, Callable[[], None]] = {}
-
-    @property
-    def message_projections(self) -> list[MessageProjection]:
-        """Borrowed message-projection definitions for live replay."""
-        return self._projections
-
-    def register_message_projection(
-        self, projection: MessageProjection
-    ) -> Callable[[], None]:
-        """Register one event interpreter; returns its disposer.
-
-        One definition per event type. Disposing it makes sessions that
-        used it refuse further derivation.
-        """
-        if any(item.type == projection.type for item in self._projections):
-            raise ValueError(
-                f'session message projection "{projection.type}" is already registered'
-            )
-        self._projections.append(projection)
-
-        def disposer() -> None:
-            if projection in self._projections:
-                self._projections.remove(projection)
-
-        return disposer
 
     def _listeners(self, event_name: str) -> list[Callable[..., Any]]:
         """The context's listeners for one session lifecycle event.
@@ -1149,7 +1110,6 @@ class SessionStore:
                 header,
                 inherited,
                 event_state,
-                projections=self._projections,
             )
         else:
             session = Session.create(
@@ -1157,7 +1117,6 @@ class SessionStore:
                 seed=seed,
                 header=header,
                 inherited_event_count=inherited,
-                projections=self._projections,
             )
         attachment = _StoreAttachment(self, "prepared")
         attachment.session = session
@@ -1457,7 +1416,6 @@ __all__ = [
     "CORE_EVENT_TYPES",
     "KNOWN_SESSION_EVENT_TYPES",
     "OWNER_EVENT_TYPES",
-    "MessageProjection",
     "PluginRecord",
     "Session",
     "SessionForkError",

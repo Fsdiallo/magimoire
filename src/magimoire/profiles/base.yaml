@@ -207,7 +207,7 @@
   name: magimoire.session.checkpoint_policy:apply
   config: {}
 - id: session-projection-cache
-  name: magimoire.session.projection_cache:SessionProjectionCacheService
+  name: magimoire.session._projection_cache:SessionProjectionCacheService
   config:
     root: ${MAGITECH_SESSIONS_DIR}
     write_every_events: 200

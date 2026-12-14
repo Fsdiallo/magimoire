@@ -1226,13 +1226,6 @@ async def test_token_meter_service_measure_pressure_offload_and_errors() -> None
         {"role": "user", "content": [{"type": "text", "text": "x"}]}
     ) == (1 + BLOCK_OVERHEAD + ROLE_OVERHEAD)
 
-    class _OffloadProjection:
-        type = "image/offload"
-
-        def project(self, _event: Any, _context: Any) -> dict[int, dict[str, Any]]:
-            return {}
-
-    sessions_svc.store.register_message_projection(_OffloadProjection())  # type: ignore[arg-type]
     s_unmeasured = sessions_svc.create("unmeasured")
     s_unmeasured.append("turn/start", {"turn": 1})
     s = sessions_svc.create("meter-live")
@@ -1484,7 +1477,7 @@ async def test_pre_init_synchronous_measure_and_swapped_row_probe(
     load_profile(boot_ctx, config_file)
     await boot_ctx.flush()
     assert boot_ctx.has("tokenMeter")
-    assert boot_ctx.sessionProjections.summary_keys() == frozenset({"tokenUsage"})
+    assert boot_ctx.sessionProjections._summary_keys() == frozenset({"tokenUsage"})
     await boot_ctx.fiber.dispose()
 
 

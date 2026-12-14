@@ -31,11 +31,11 @@ from magimoire.cli import main_async
 from magimoire.components.layers import LayerResolutionService
 from magimoire.components.service import ComponentService
 from magimoire.llm.service import LLMService, MockLlmAdapter
+from magimoire.session._projection_cache import (
+    SessionProjectionCacheService,
+)
 from magimoire.session.persistence_jsonl import (
     JsonlSessionPersistenceService,
-)
-from magimoire.session.projection_cache import (
-    SessionProjectionCacheService,
 )
 from magimoire.session.projection_registry import SessionProjectionRegistry
 from magimoire.session.service import SessionService
@@ -134,7 +134,7 @@ def test_bundle_boot_exposes_nine_services_and_owned_components() -> None:
     assert cache.active is False
     assert ctx.sessions.projection_cache is None
     assert not ctx.llm.list_providers()
-    assert ctx.sessionProjections.summary_keys() == frozenset(
+    assert ctx.sessionProjections._summary_keys() == frozenset(
         {"title", "workingDirectory", "tokenUsage", "inbox", "modelSelection"}
     )
     check_bundle_entries(ctx)
@@ -558,7 +558,7 @@ async def test_unit_row_unload_keeps_title_via_title_service() -> None:
     assert title is not None
     assert title["title"] == "Hello"
     assert title["source"] == {"kind": "fallback"}
-    assert "title" in ctx.sessionProjections.summary_keys()
+    assert "title" in ctx.sessionProjections._summary_keys()
 
 
 async def test_title_row_unload_disposes_service_via_effect() -> None:
@@ -599,7 +599,7 @@ async def test_title_row_unload_disposes_service_via_effect() -> None:
     )
     after = [event for event in session.events if event.type == "session/title"]
     assert after == before
-    assert "title" in ctx.sessionProjections.summary_keys()
+    assert "title" in ctx.sessionProjections._summary_keys()
 
 
 # ---------------------------------------------------------------------------

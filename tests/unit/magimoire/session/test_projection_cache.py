@@ -14,20 +14,20 @@ from typing import Any
 import pytest
 from animas import Context
 
-from magimoire.session.events import SessionEvent
-from magimoire.session.persistence_jsonl import (
-    JsonlSessionPersistenceService,
-    encode_segment,
-)
-from magimoire.session.projection_cache import (
+from magimoire.session._projection_cache import (
     ProjectionCacheConfig,
-    SessionProjectionCache,
     SessionProjectionCacheService,
+    _SessionProjectionCache,
     current_lifecycle_matches,
     identity_matches,
     identity_of,
     lifecycle_identity_of,
     predecessor_identity_matches,
+)
+from magimoire.session.events import SessionEvent
+from magimoire.session.persistence_jsonl import (
+    JsonlSessionPersistenceService,
+    encode_segment,
 )
 from magimoire.session.projection_registry import SessionProjectionRegistry
 from magimoire.session.projections import (
@@ -225,8 +225,8 @@ def _cache(
     write_every_events: int = 200,
     write_interval_ms: int = 5000,
     flush_log: Any = None,
-) -> SessionProjectionCache:
-    return SessionProjectionCache(
+) -> _SessionProjectionCache:
+    return _SessionProjectionCache(
         registry,
         root,
         ProjectionCacheConfig(write_every_events, write_interval_ms),
@@ -239,7 +239,7 @@ def _cache_with_listeners(
     registry: SessionProjectionRegistry,
     ctx: Context,
     **kwargs: Any,
-) -> SessionProjectionCache:
+) -> _SessionProjectionCache:
     cache = _cache(root, registry, **kwargs)
     cache.install(ctx)
     return cache
@@ -778,7 +778,7 @@ def test_same_minute_backup_overwrites_previous(
     tmp_path: Path, monkeypatch: Any
 ) -> None:
     """A same-minute backup of the same key keeps the newer bytes only."""
-    import magimoire.session.projection_cache as cache_module
+    import magimoire.session._projection_cache as cache_module
 
     monkeypatch.setattr(cache_module, "_backup_stamp", lambda: "202611131200")
     first = _valid_record()
@@ -798,7 +798,7 @@ def test_same_minute_backup_overwrites_previous(
 
 def test_backup_failure_fails_open_loud(tmp_path: Path, monkeypatch: Any) -> None:
     """When the document cannot be moved aside, open fails loud instead."""
-    import magimoire.session.projection_cache as cache_module
+    import magimoire.session._projection_cache as cache_module
 
     monkeypatch.setattr(cache_module, "_backup_stamp", lambda: "202611131200")
     record = _valid_record()
@@ -974,7 +974,7 @@ def test_put_failure_at_open_propagates_without_temp_file(
     tmp_path: Path, monkeypatch: Any
 ) -> None:
     """A failure creating the temp file propagates and leaves nothing behind."""
-    import magimoire.session.projection_cache as cache_module
+    import magimoire.session._projection_cache as cache_module
 
     sessions_dir = tmp_path / "session_projcache" / "sessions"
     sessions_dir.mkdir(parents=True, exist_ok=True)
@@ -1180,7 +1180,7 @@ def test_hydrate_prepared_seeds_from_matching_record(tmp_path: Path) -> None:
     cache.put("s1", identity_of(dict(HEADER), 0), rows)
     snapshot = cache.hydrate_prepared(session, list(session.events))
     assert snapshot == {"as_of_seq": 9, "values": GOLDEN_VALUES}
-    assert registry.cached_snapshot(session) == snapshot
+    assert registry._cached_snapshot(session) == snapshot
 
 
 def test_hydrate_prepared_without_a_record_folds_the_log(tmp_path: Path) -> None:
@@ -1676,7 +1676,7 @@ def test_dispose_hazard_row_past_log_end_is_discarded(tmp_path: Path) -> None:
     cache.put("s1", identity_of(dict(HEADER), 0), rows)
     checkpoint = cache.record_for("s1", identity_of(dict(HEADER), 0))["rows"]
     # The floor is ver-gated only: it cannot see the shrink.
-    assert registry.restore_floor(checkpoint) == 99
+    assert registry._restore_floor(checkpoint) == 99
     with pytest.raises(ValueError, match="re-read from seq 0"):
         registry.restore(checkpoint, list(session.events), 99, dict(HEADER), 0)
     # The cold read refolds from seq 0 and returns correct values.
@@ -1908,7 +1908,7 @@ def test_service_load_hydrates_from_cache(tmp_path: Path) -> None:
     snapshot = second.read_projections("s1")
     assert snapshot is not None
     _assert_live_golden(snapshot)
-    cached = second.ctx.sessionProjections.cached_snapshot(loaded)
+    cached = second.ctx.sessionProjections._cached_snapshot(loaded)
     assert cached is not None
     assert cached["as_of_seq"] == 9
     assert second.projection_cache is not None

@@ -15,11 +15,11 @@ from typing import Any, Literal, TypedDict, cast
 
 from animas import Context
 
+from magimoire.session.projections import fold_session_title
 from magimoire.session.surface import (
     SurfaceError,
     fold_surface,
 )
-from magimoire.session.title import fold_session_title
 from magimoire.session_query.errors import (
     SessionQueryError,
     event_not_found,

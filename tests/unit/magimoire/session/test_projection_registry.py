@@ -226,7 +226,7 @@ def test_register_validates_state_version() -> None:
                     state_version=bad,  # type: ignore[arg-type]
                 )
             )
-    assert "bad" not in registry.summary_keys()
+    assert "bad" not in registry._summary_keys()
 
 
 def test_register_refcounts_and_final_dispose_removes_key() -> None:
@@ -236,17 +236,17 @@ def test_register_refcounts_and_final_dispose_removes_key() -> None:
     original = registry.register(TITLE_PROJECTION)
     first = registry.register(TITLE_PROJECTION)
     second = registry.register(TITLE_PROJECTION)
-    assert registry.summary_keys() == frozenset({"title"})
+    assert registry._summary_keys() == frozenset({"title"})
     first.dispose()
-    assert "title" in registry.summary_keys()
+    assert "title" in registry._summary_keys()
     second.dispose()
-    assert "title" in registry.summary_keys()
+    assert "title" in registry._summary_keys()
     original.dispose()
-    assert "title" not in registry.summary_keys()
+    assert "title" not in registry._summary_keys()
     third = registry.register(TITLE_PROJECTION)
-    assert "title" in registry.summary_keys()
+    assert "title" in registry._summary_keys()
     third.dispose()
-    assert "title" not in registry.summary_keys()
+    assert "title" not in registry._summary_keys()
 
 
 def test_register_conflicts_raise() -> None:
@@ -301,8 +301,8 @@ def test_handle_state_of_survives_disposal() -> None:
     _drive_all(ctx, session)
     assert handle.state_of(session) == "Hello world"
     handle.dispose()
-    assert "title" not in registry.summary_keys()
-    assert registry.cached_snapshot(session) is None
+    assert "title" not in registry._summary_keys()
+    assert registry._cached_snapshot(session) is None
     assert handle.state_of(session) == "Hello world"
     reader = handle.reader_for(session)
     assert reader() == "Hello world"
@@ -319,22 +319,22 @@ def test_handle_state_of_survives_disposal() -> None:
 def test_summary_keys_is_stable_until_the_table_changes() -> None:
     """summary_keys returns the same instance until register/dispose."""
     _, registry = _registry()
-    first = registry.summary_keys()
-    assert registry.summary_keys() is first
+    first = registry._summary_keys()
+    assert registry._summary_keys() is first
     # A refcount increment changes no key: the instance is stable.
     handle = registry.register(TITLE_PROJECTION)
-    assert registry.summary_keys() is first
+    assert registry._summary_keys() is first
     handle.dispose()
-    assert registry.summary_keys() is first
+    assert registry._summary_keys() is first
     # A genuinely new key rebuilds the set.
     definition, _ = _counting_definition()
     counter = registry.register(definition)
-    rebuilt = registry.summary_keys()
+    rebuilt = registry._summary_keys()
     assert rebuilt is not first
     assert rebuilt == frozenset({"title", "workingDirectory", "counter"})
-    assert registry.summary_keys() is rebuilt
+    assert registry._summary_keys() is rebuilt
     counter.dispose()
-    assert registry.summary_keys() == frozenset({"title", "workingDirectory"})
+    assert registry._summary_keys() == frozenset({"title", "workingDirectory"})
 
 
 # ---------------------------------------------------------------------------
@@ -355,7 +355,7 @@ def test_snapshot_key_selection() -> None:
         "workingDirectory",
     }
     assert registry.snapshot(session, ["title"])["values"] == {"title": "Hello world"}
-    keys = registry.summary_keys()
+    keys = registry._summary_keys()
     assert registry.snapshot(session, keys)["values"] == {
         "title": "Hello world",
         "workingDirectory": "/tmp/proj",
@@ -367,10 +367,10 @@ def test_cached_snapshot_is_none_without_cells() -> None:
     """No materialized cell means no cached snapshot — and no folding."""
     _, registry = _registry()
     session = Session.create("s1", seed=list(_golden_events()), header=dict(HEADER))
-    assert registry.cached_snapshot(session) is None
+    assert registry._cached_snapshot(session) is None
     # Reading the live snapshot materializes; the cached one then agrees.
     assert registry.snapshot(session)["as_of_seq"] == 10
-    assert registry.cached_snapshot(session) == registry.snapshot(session)
+    assert registry._cached_snapshot(session) == registry.snapshot(session)
 
 
 def test_cached_snapshot_lowest_watermark() -> None:
@@ -388,19 +388,19 @@ def test_cached_snapshot_lowest_watermark() -> None:
     # Advance only the title cell; the rest stay at 10.
     title_handle = registry.register(TITLE_PROJECTION)
     assert title_handle.state_of(session) == "New"
-    cached = registry.cached_snapshot(session)
+    cached = registry._cached_snapshot(session)
     assert cached is not None
     assert cached["as_of_seq"] == 10
     assert cached["values"]["title"] == "New"
     # The live snapshot advances every cell to the shared cursor.
     assert registry.snapshot(session)["as_of_seq"] == 13
-    assert registry.cached_snapshot(session)["as_of_seq"] == 13
+    assert registry._cached_snapshot(session)["as_of_seq"] == 13
     # A key selection skips unselected cells without folding.
-    assert registry.cached_snapshot(session, ["title"]) == {
+    assert registry._cached_snapshot(session, ["title"]) == {
         "as_of_seq": 13,
         "values": {"title": "New"},
     }
-    assert registry.cached_snapshot(session, ["nope"]) is None
+    assert registry._cached_snapshot(session, ["nope"]) is None
 
 
 def test_checkpoint_rows_are_detached() -> None:
@@ -453,34 +453,34 @@ def test_snapshot_invalid_view_raises() -> None:
 def test_restore_floor_no_registrations_is_none() -> None:
     """With no units registered there is no tail read to do."""
     registry = SessionProjectionRegistry(Context())
-    assert registry.restore_floor({}) is None
+    assert registry._restore_floor({}) is None
 
 
 def test_restore_floor_one_below_lowest_usable() -> None:
     """A mismatched or absent row pulls the floor to 0; else one below."""
     _, registry = _registry()
-    assert registry.restore_floor({}) == 0
+    assert registry._restore_floor({}) == 0
     rows: dict[str, CheckpointRow] = {
         key: CheckpointRow(ver=1, seq=9, val=None) for key in ALL_KEYS
     }
     rows["titleInput"] = CheckpointRow(ver=3, seq=9, val=None)
     rows["turnOutline"] = CheckpointRow(ver=2, seq=9, val=None)
     rows["workingDirectory"] = CheckpointRow(ver=2, seq=9, val=None)
-    assert registry.restore_floor(rows) == 9
+    assert registry._restore_floor(rows) == 9
     rows["title"] = CheckpointRow(ver=99, seq=9, val=None)
-    assert registry.restore_floor(rows) == 0
+    assert registry._restore_floor(rows) == 0
     del rows["title"]
-    assert registry.restore_floor(rows) == 0
+    assert registry._restore_floor(rows) == 0
     rows["title"] = CheckpointRow(ver=1, seq=-1, val=None)
     rows["titleInput"] = CheckpointRow(ver=3, seq=4, val=None)
-    assert registry.restore_floor(rows) == 0
+    assert registry._restore_floor(rows) == 0
     # Malformed rows are unusable, never fatal.
     rows["title"] = {"ver": True, "seq": 9, "val": None}  # type: ignore[dict-item]
-    assert registry.restore_floor(rows) == 0
+    assert registry._restore_floor(rows) == 0
     rows["title"] = {"ver": 1, "seq": "9", "val": None}  # type: ignore[dict-item]
-    assert registry.restore_floor(rows) == 0
+    assert registry._restore_floor(rows) == 0
     rows["title"] = "not-a-row"  # type: ignore[dict-item]
-    assert registry.restore_floor(rows) == 0
+    assert registry._restore_floor(rows) == 0
 
 
 def test_restore_discards_version_mismatch_at_base_zero() -> None:
@@ -651,7 +651,7 @@ def test_hydrate_installs_cells_and_later_drive_advances_once() -> None:
     snapshot = registry.hydrate(session, rows, events, 0)
     assert snapshot["as_of_seq"] == 10
     assert snapshot["values"]["title"] == "Hello world"
-    assert registry.cached_snapshot(session) == snapshot
+    assert registry._cached_snapshot(session) == snapshot
     # A later publication advances the hydrated cell exactly once.
     event = session.append(
         "session/title",
@@ -687,7 +687,7 @@ def test_hydrate_skips_newer_live_cells() -> None:
     ctx, registry = _registry()
     session = _session_with_golden(ctx)
     _drive_all(ctx, session)
-    assert registry.cached_snapshot(session)["as_of_seq"] == 10
+    assert registry._cached_snapshot(session)["as_of_seq"] == 10
     events = list(session.events[:6])
     stale_rows: dict[str, CheckpointRow] = {
         "title": CheckpointRow(ver=1, seq=5, val=None),
@@ -695,7 +695,7 @@ def test_hydrate_skips_newer_live_cells() -> None:
     snapshot = registry.hydrate(session, stale_rows, events, 0)
     assert snapshot["as_of_seq"] == 5
     # The live cells (observed 10) were not replaced by the older rows.
-    assert registry.cached_snapshot(session)["as_of_seq"] == 10
+    assert registry._cached_snapshot(session)["as_of_seq"] == 10
 
 
 def test_hydrate_empty_events() -> None:
@@ -705,7 +705,7 @@ def test_hydrate_empty_events() -> None:
     snapshot = registry.hydrate(session, {}, [], 0)
     assert snapshot["as_of_seq"] == -1
     assert snapshot["values"]["title"] is None
-    assert registry.cached_snapshot(session)["as_of_seq"] == -1
+    assert registry._cached_snapshot(session)["as_of_seq"] == -1
 
 
 # ---------------------------------------------------------------------------
@@ -717,7 +717,7 @@ def test_change_feed_fires_once_per_view_change() -> None:
     """Listeners hear each view-changing event once, never draft-only ones."""
     ctx, registry = _registry()
     seen: list[tuple[str, Any, int]] = []
-    disposer = registry.on_changed(
+    disposer = registry._on_changed(
         lambda session, key, value, seq: seen.append((key, value, seq))
     )
     session = _session_with_golden(ctx)
@@ -752,7 +752,9 @@ def test_change_feed_draft_only_message_is_quiet() -> None:
     """A draft-only assistant message does not notify (same turns identity)."""
     ctx, registry = _registry()
     seen: list[tuple[str, Any, int]] = []
-    registry.on_changed(lambda session, key, value, seq: seen.append((key, value, seq)))
+    registry._on_changed(
+        lambda session, key, value, seq: seen.append((key, value, seq))
+    )
     session = Session.create("s1", seed=[], header=dict(HEADER))
     ctx.emit("session/event", session, _event("turn/start", {"turn": 1}, 0, 1000))
     seen.clear()
@@ -876,14 +878,14 @@ def test_drive_stall_leaves_cell_behind() -> None:
     ctx, registry = _registry()
     session = Session.create("s1", seed=[], header=dict(HEADER))
     _drive_all(ctx, session)
-    assert registry.cached_snapshot(session)["as_of_seq"] == 0
+    assert registry._cached_snapshot(session)["as_of_seq"] == 0
     # Forge a gap: the log's second event claims a later seq.
     forged = _event("approval/policy", {"policy": "x"}, 5, 2000)
     session.events.append(forged)
     # rc.13 emit propagates listener errors; the stalled cell stays put.
     with pytest.raises(ValueError, match="cannot advance"):
         ctx.emit("session/event", session, forged)
-    assert registry.cached_snapshot(session)["as_of_seq"] == 0
+    assert registry._cached_snapshot(session)["as_of_seq"] == 0
 
 
 def test_session_created_preseeds_empty_sessions_only() -> None:
@@ -892,17 +894,17 @@ def test_session_created_preseeds_empty_sessions_only() -> None:
     empty = Session.from_restore("s1", [], dict(HEADER), 0, "detached")
     assert empty.seq == 0
     ctx.emit("session/created", empty)
-    cached = registry.cached_snapshot(empty)
+    cached = registry._cached_snapshot(empty)
     assert cached is not None
     assert cached["as_of_seq"] == -1
     assert cached["values"]["title"] is None
     # A second created emission is a no-op (cells already exist).
     ctx.emit("session/created", empty)
-    assert registry.cached_snapshot(empty)["as_of_seq"] == -1
+    assert registry._cached_snapshot(empty)["as_of_seq"] == -1
     # A session with events is never pre-seeded; its first read folds lazily.
     full = _session_with_golden(ctx)
     ctx.emit("session/created", full)
-    assert registry.cached_snapshot(full) is None
+    assert registry._cached_snapshot(full) is None
     assert registry.snapshot(full)["values"]["title"] == "Hello world"
 
 
@@ -913,7 +915,7 @@ def test_registry_dispose_unregisters_listeners() -> None:
     registry.dispose()
     session = _session_with_golden(ctx)
     _drive_all(ctx, session)
-    assert registry.cached_snapshot(session) is None
+    assert registry._cached_snapshot(session) is None
     assert registry.snapshot(session)["values"]["title"] == "Hello world"
 
 
@@ -956,10 +958,10 @@ def test_released_unit_is_retained_only_for_checkpoint_until_reregistered() -> N
 
     # Dispose removes the unit from live views/restores/drives, not checkpoint.
     handle.dispose()
-    assert "secondary" not in registry.summary_keys()
-    assert registry.restore_floor({}) == 0
+    assert "secondary" not in registry._summary_keys()
+    assert registry._restore_floor({}) == 0
     assert "secondary" not in registry.snapshot(session)["values"]
-    assert "secondary" not in registry.cached_snapshot(session)["values"]
+    assert "secondary" not in registry._cached_snapshot(session)["values"]
     empty = Session.create("s-empty", seed=[], header=dict(HEADER))
     ctx.emit("session/created", empty)
     # Released unit is not pre-seeded for new sessions, and absent cell omits row.
@@ -1092,8 +1094,8 @@ def test_on_event_changed_batches_changes_and_delivers_on_throw(
     )
     order: list[str] = []
     event_batches: list[tuple[list[dict[str, Any]], int]] = []
-    off_key = registry.on_changed(lambda s, k, v, seq: order.append(f"key:{k}"))
-    off_ev = registry.on_event_changed(
+    off_key = registry._on_changed(lambda s, k, v, seq: order.append(f"key:{k}"))
+    off_ev = registry._on_event_changed(
         lambda s, changes, seq: (
             order.append("event"),
             event_batches.append((changes, seq)),
@@ -1116,7 +1118,7 @@ def test_on_event_changed_batches_changes_and_delivers_on_throw(
         if k == "beta":
             raise RuntimeError("boom")
 
-    off_boom = registry.on_changed(_boom_on_beta)
+    off_boom = registry._on_changed(_boom_on_beta)
     ev2 = session.append("approval/policy", {"policy": "y"})
     # rc.13 emit propagates the listener error to the caller.
     with pytest.raises(RuntimeError, match="boom"):
