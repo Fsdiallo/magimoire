@@ -49,6 +49,10 @@ from magimoire.subagent.service import ROOT_AGENT_NAME
 
 DEFAULT_WORKSPACE_MAX_BYTES = 1_048_576
 _CREDENTIAL_REF_RE = re.compile(r"^[A-Za-z_][A-Za-z0-9_]*$")
+# ``$name`` skill tags: token-start only (preceded by start/whitespace), with a
+# lowercase skill-name charset, so prices (``$5``), shell variables
+# (``$HOME``/``$env:``), templates (``${...}``), and mid-word dollars never tag.
+_SKILL_TAG_RE = re.compile(r"(?<!\S)\$([a-z][a-z0-9_-]*)")
 _PRESERVED_PROFILE_FIELDS = (
     "headers",
     "compat",
@@ -764,6 +768,7 @@ class RemoteControllers:
                     "commandResultKind": cmd_kind,
                 }
 
+        self._inject_skill_tags(handle["agent"], content)
         message = create_user_message(content=content, source={"kind": "user-rpc"})
         handle["agent"].followup(message)
         return {"sessionId": session_id, "messageId": str(message.get("id", ""))}
@@ -1518,6 +1523,49 @@ class RemoteControllers:
 
     def _skills_registry(self) -> Any | None:
         return self.ctx.get("skills_registry", None, strict=False)
+
+    def _inject_skill_tags(self, agent: Any, content: list[dict[str, Any]]) -> None:
+        """Inject bodies for ``$name`` skill tags in the prompt text.
+
+        Each unique tag naming a user-invocable skill is loaded via the
+        registry's ``load_for_user`` and injected ahead of the user message,
+        so the model sees the skill instructions before the prompt. Unknown
+        names and non-user-invocable skills are left as plain text. When the
+        agent is busy the notice is claimed by the current turn's next step,
+        so the injected text tells the model to wait for the tagged message.
+        """
+        registry = self._skills_registry()
+        inject = getattr(agent, "inject", None)
+        if registry is None or not callable(inject):
+            return
+        names: list[str] = []
+        for block in content:
+            if block.get("type") != "text" or not isinstance(block.get("text"), str):
+                continue
+            for name in _SKILL_TAG_RE.findall(block["text"]):
+                if name not in names:
+                    names.append(name)
+        for name in names:
+            skill = registry.get_skill(name)
+            if skill is None or not getattr(
+                getattr(skill, "invocation", None), "user_invocable", False
+            ):
+                continue
+            body = registry.load_for_user(name).replace("</skill>", "<\\/skill>")
+            notice = create_user_message(
+                content=[
+                    {
+                        "type": "text",
+                        "text": (
+                            f'The user tagged skill "{name}" for their next '
+                            "message. Apply these instructions when that "
+                            f'message arrives; do not act on them alone.\n<skill name="{name}">\n{body}\n</skill>'
+                        ),
+                    }
+                ],
+                source={"kind": "skill-tag", "name": name},
+            )
+            inject(notice)
 
     async def skills_list(self, _params: dict[str, Any]) -> dict[str, Any]:
         registry = self._skills_registry()
