@@ -80,6 +80,21 @@ def test_resolve_retry_policy_defaults_normal_and_always() -> None:
     }
 
 
+def test_backoff_error_paths_have_single_backoff_segment() -> None:
+    """Resolver error paths name ``.backoff`` once, not ``.backoff.backoff``."""
+    with pytest.raises(
+        ValueError, match=r"^provider\.retry_policy\.backoff must be a mapping$"
+    ):
+        resolve_retry_policy(
+            {"mode": "normal", "backoff": "bad"}, "provider.retry_policy"
+        )
+    with pytest.raises(ValueError, match='backoff: unknown key "initialDelay"'):
+        resolve_retry_policy(
+            {"mode": "normal", "backoff": {"initialDelay": 1}},
+            "provider.retry_policy",
+        )
+
+
 def test_resolve_retry_policy_round_trips_wire_form() -> None:
     """Flattened ``to_wire()`` output resolves back to the same policy."""
     for config in (

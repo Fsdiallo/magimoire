@@ -59,9 +59,10 @@ async def execute_title_llm(
 ) -> TitleLlmResponse:
     """Execute one prepared auxiliary title request and assemble its stream.
 
-    Raises ``TimeoutError`` when the deadline passes and ``RuntimeError``
-    (carrying the failure ``code`` when present) on an error/aborted finish;
-    operational adapter failures propagate unchanged.
+    Raises ``TimeoutError`` when the deadline passes, ``AbortError`` on an
+    aborted finish, and ``RuntimeError`` (carrying the failure ``code``
+    when present) on an error finish; operational adapter failures
+    propagate unchanged.
     """
 
     async def _run() -> TitleLlmResponse:
