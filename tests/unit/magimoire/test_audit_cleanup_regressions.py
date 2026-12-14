@@ -17,7 +17,7 @@ from magimoire.acp.server import AcpServer
 from magimoire.agent.preset_prompt import apply as apply_preset_prompt
 from magimoire.attachments.service import AttachmentError, AttachmentStore
 from magimoire.llm.service import MockLlmAdapter
-from magimoire.remote.controllers import RemoteControllers
+from magimoire.remote.dispatch import RemoteDispatch
 from magimoire.sdk.protocol import JsonRpcLineTransport
 from magimoire.session.events import EventType
 from magimoire.tools.present import apply as apply_present_tool
@@ -224,7 +224,7 @@ async def test_recommendations_list_surfaces_pending_action_cards(
         surface_op="append",
     )
 
-    controllers = RemoteControllers(ctx)
+    controllers = RemoteDispatch(ctx)
     res = await controllers.call(
         "recommendations/list", {**OWNER, "sessionId": "s-rec"}
     )
@@ -261,7 +261,7 @@ async def test_recommendations_list_surfaces_pending_action_cards(
 
     # Works when actionCards service is not mounted
     bare_ctx = Context()
-    bare_controllers = RemoteControllers(bare_ctx)
+    bare_controllers = RemoteDispatch(bare_ctx)
     res_bare = await bare_controllers.call("recommendations/list", OWNER)
     assert [item["id"] for item in res_bare["recommendations"]] == ["configure-model"]
 

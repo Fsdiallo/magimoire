@@ -14,7 +14,7 @@ from typing import Any
 import pytest
 
 from magimoire import create_harness
-from magimoire.remote.controllers import RemoteControllers
+from magimoire.remote.dispatch import RemoteDispatch
 from magimoire.session.events import EventType
 
 OWNER = {"principal": {"kind": "owner", "id": "web"}}
@@ -29,17 +29,17 @@ async def ctx(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Any:
     return harness
 
 
-async def _session(controllers: RemoteControllers, session_id: str) -> Any:
+async def _session(controllers: RemoteDispatch, session_id: str) -> Any:
     await controllers.call(
         "session/prompt",
         {"sessionId": session_id, "text": "hi", "provider": "mock", "model": "mock"},
     )
-    return controllers.ctx.sessions.get(session_id)
+    return controllers._ctx.sessions.get(session_id)
 
 
 @pytest.mark.asyncio
 async def test_rename_appends_user_sourced_title(ctx: Any) -> None:
-    controllers = RemoteControllers(ctx)
+    controllers = RemoteDispatch(ctx)
     await _session(controllers, "s-rename")
     result = await controllers.call(
         "session/rename",
@@ -71,7 +71,7 @@ async def test_rename_appends_user_sourced_title(ctx: Any) -> None:
 
 @pytest.mark.asyncio
 async def test_pin_unpin_and_archive_unarchive(ctx: Any) -> None:
-    controllers = RemoteControllers(ctx)
+    controllers = RemoteDispatch(ctx)
     for sid in ("s-a", "s-b"):
         await _session(controllers, sid)
 
@@ -113,7 +113,7 @@ async def test_pin_unpin_and_archive_unarchive(ctx: Any) -> None:
 async def test_missing_services_fail_closed(
     ctx: Any, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    controllers = RemoteControllers(ctx)
+    controllers = RemoteDispatch(ctx)
     original_get = ctx.get
 
     def _no_lists(key: str, *args: Any, **kwargs: Any) -> Any:
@@ -122,6 +122,7 @@ async def test_missing_services_fail_closed(
         return original_get(key, *args, **kwargs)
 
     monkeypatch.setattr(ctx, "get", _no_lists)
+    controllers = RemoteDispatch(ctx)
     with pytest.raises(RuntimeError, match="session list registry"):
         await controllers.call("workspace/pinSession", {**OWNER, "sessionId": "s-a"})
 
@@ -133,6 +134,7 @@ async def test_missing_services_fail_closed(
         return original_get(key, *args, **kwargs)
 
     monkeypatch.setattr(ctx, "get", _no_title)
+    controllers = RemoteDispatch(ctx)
     with pytest.raises(RuntimeError, match="session title service"):
         await controllers.call(
             "session/rename", {**OWNER, "sessionId": "s-a", "title": "x"}
@@ -205,13 +207,13 @@ async def test_pin_archive_state_is_durable(
     monkeypatch.setenv("MAGITECH_AGENTS_HOME", str(agents))
     first = create_harness(storage_dir=tmp_path)
     await first.flush()
-    controllers = RemoteControllers(first)
+    controllers = RemoteDispatch(first)
     await _session(controllers, "s-durable")
     await controllers.call("workspace/pinSession", {**OWNER, "sessionId": "s-durable"})
 
     second = create_harness(storage_dir=tmp_path)
     await second.flush()
-    restored = RemoteControllers(second)
+    restored = RemoteDispatch(second)
     assert await restored.call(
         "workspace/pinSession", {**OWNER, "sessionId": "s-durable"}
     ) == {"pinnedSessionIds": ["s-durable"]}

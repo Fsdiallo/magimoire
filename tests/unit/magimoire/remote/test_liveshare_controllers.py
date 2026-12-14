@@ -8,7 +8,7 @@ from typing import Any
 import pytest
 
 from magimoire import create_harness
-from magimoire.remote.controllers import RemoteControllers
+from magimoire.remote.dispatch import RemoteDispatch
 
 OWNER = {"principal": {"kind": "owner", "id": "probe"}}
 
@@ -57,18 +57,18 @@ def make_owner(operations: FakeOperations) -> Any:
 
 
 @pytest.fixture
-async def controllers(tmp_path: Path) -> RemoteControllers:
+async def controllers(tmp_path: Path) -> RemoteDispatch:
     harness = create_harness(storage_dir=tmp_path)
     await harness.flush()
-    return RemoteControllers(harness)
+    return RemoteDispatch(harness)
 
 
-async def test_liveshare_unavailable(controllers: RemoteControllers) -> None:
+async def test_liveshare_unavailable(controllers: RemoteDispatch) -> None:
     with pytest.raises(RuntimeError, match="unavailable"):
         await controllers.call("liveshare/shares/list", dict(OWNER))
 
 
-async def test_liveshare_shares_list(controllers: RemoteControllers) -> None:
+async def test_liveshare_shares_list(controllers: RemoteDispatch) -> None:
     fake_ops = FakeOperations()
     # Populate the state for the list test
     fake_ops.state.shares["s1"] = {
@@ -82,7 +82,7 @@ async def test_liveshare_shares_list(controllers: RemoteControllers) -> None:
         "revision": 1,
         "online": False,
     }
-    controllers.ctx.reflect.provide("liveshareOwner", make_owner(fake_ops), None)
+    controllers._plugins._liveshare_owner_svc = make_owner(fake_ops)
     result = await controllers.call("liveshare/shares/list", dict(OWNER))
     assert result == {
         "shares": [
@@ -103,9 +103,9 @@ async def test_liveshare_shares_list(controllers: RemoteControllers) -> None:
     assert fake_ops.calls == []
 
 
-async def test_liveshare_shares_create(controllers: RemoteControllers) -> None:
+async def test_liveshare_shares_create(controllers: RemoteDispatch) -> None:
     fake_ops = FakeOperations()
-    controllers.ctx.reflect.provide("liveshareOwner", make_owner(fake_ops), None)
+    controllers._plugins._liveshare_owner_svc = make_owner(fake_ops)
     result = await controllers.call(
         "liveshare/shares/create",
         {
@@ -129,9 +129,9 @@ async def test_liveshare_shares_create(controllers: RemoteControllers) -> None:
     assert fake_ops.calls[0][1]["session_ids"] == ["session-1", "session-2"]
 
 
-async def test_liveshare_shares_update(controllers: RemoteControllers) -> None:
+async def test_liveshare_shares_update(controllers: RemoteDispatch) -> None:
     fake_ops = FakeOperations()
-    controllers.ctx.reflect.provide("liveshareOwner", make_owner(fake_ops), None)
+    controllers._plugins._liveshare_owner_svc = make_owner(fake_ops)
     result = await controllers.call(
         "liveshare/shares/update",
         {**OWNER, "shareId": "s1", "session_mode": "write", "allows_fork": True},
@@ -149,9 +149,9 @@ async def test_liveshare_shares_update(controllers: RemoteControllers) -> None:
     )
 
 
-async def test_liveshare_shares_remove(controllers: RemoteControllers) -> None:
+async def test_liveshare_shares_remove(controllers: RemoteDispatch) -> None:
     fake_ops = FakeOperations()
-    controllers.ctx.reflect.provide("liveshareOwner", make_owner(fake_ops), None)
+    controllers._plugins._liveshare_owner_svc = make_owner(fake_ops)
     result = await controllers.call(
         "liveshare/shares/remove", {**OWNER, "shareId": "s1"}
     )
@@ -159,9 +159,9 @@ async def test_liveshare_shares_remove(controllers: RemoteControllers) -> None:
     assert fake_ops.calls[0] == ("remove", "s1")
 
 
-async def test_liveshare_shares_access(controllers: RemoteControllers) -> None:
+async def test_liveshare_shares_access(controllers: RemoteDispatch) -> None:
     fake_ops = FakeOperations()
-    controllers.ctx.reflect.provide("liveshareOwner", make_owner(fake_ops), None)
+    controllers._plugins._liveshare_owner_svc = make_owner(fake_ops)
     result = await controllers.call(
         "liveshare/shares/access", {**OWNER, "shareId": "s1"}
     )
@@ -171,34 +171,34 @@ async def test_liveshare_shares_access(controllers: RemoteControllers) -> None:
 
 @pytest.mark.parametrize("method", ("list", "create", "update", "remove", "access"))
 async def test_liveshare_requires_owner(
-    controllers: RemoteControllers, method: str
+    controllers: RemoteDispatch, method: str
 ) -> None:
     with pytest.raises(PermissionError, match="owner principal"):
         await controllers.call(f"liveshare/shares/{method}", {})
 
 
 async def test_liveshare_update_requires_shareId(
-    controllers: RemoteControllers,
+    controllers: RemoteDispatch,
 ) -> None:
     fake_ops = FakeOperations()
-    controllers.ctx.reflect.provide("liveshareOwner", make_owner(fake_ops), None)
+    controllers._plugins._liveshare_owner_svc = make_owner(fake_ops)
     with pytest.raises(ValueError, match="shareId is required"):
         await controllers.call("liveshare/shares/update", {**OWNER})
 
 
 async def test_liveshare_remove_requires_shareId(
-    controllers: RemoteControllers,
+    controllers: RemoteDispatch,
 ) -> None:
     fake_ops = FakeOperations()
-    controllers.ctx.reflect.provide("liveshareOwner", make_owner(fake_ops), None)
+    controllers._plugins._liveshare_owner_svc = make_owner(fake_ops)
     with pytest.raises(ValueError, match="shareId is required"):
         await controllers.call("liveshare/shares/remove", {**OWNER})
 
 
 async def test_liveshare_access_requires_shareId(
-    controllers: RemoteControllers,
+    controllers: RemoteDispatch,
 ) -> None:
     fake_ops = FakeOperations()
-    controllers.ctx.reflect.provide("liveshareOwner", make_owner(fake_ops), None)
+    controllers._plugins._liveshare_owner_svc = make_owner(fake_ops)
     with pytest.raises(ValueError, match="shareId is required"):
         await controllers.call("liveshare/shares/access", {**OWNER})

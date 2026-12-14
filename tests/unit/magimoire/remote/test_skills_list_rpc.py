@@ -7,7 +7,7 @@ from typing import Any
 
 import pytest
 
-from magimoire.remote.controllers import RemoteControllers
+from magimoire.remote.dispatch import RemoteDispatch
 
 
 def _skill(name: str, description: str, *, model: bool = True, user: bool = True):
@@ -38,7 +38,7 @@ class _Ctx:
 
 @pytest.mark.asyncio
 async def test_skills_list_maps_registry_rows() -> None:
-    controllers = RemoteControllers(_Ctx(_FakeRegistry()))
+    controllers = RemoteDispatch(_Ctx(_FakeRegistry()))
     result = await controllers.call("skills/list", {})
     assert result == {
         "skills": [
@@ -60,5 +60,5 @@ async def test_skills_list_maps_registry_rows() -> None:
 
 @pytest.mark.asyncio
 async def test_skills_list_empty_without_registry() -> None:
-    controllers = RemoteControllers(_Ctx(None))
+    controllers = RemoteDispatch(_Ctx(None))
     assert await controllers.call("skills/list", {}) == {"skills": []}

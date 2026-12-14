@@ -10,7 +10,7 @@ from typing import Any
 import pytest
 
 from magimoire import create_harness
-from magimoire.remote.controllers import RemoteControllers
+from magimoire.remote.dispatch import RemoteDispatch
 from magimoire.scope import scope_of
 
 OWNER = {"principal": {"kind": "owner", "id": "web"}}
@@ -23,7 +23,7 @@ async def ctx(tmp_path: Path) -> Any:
     return harness
 
 
-async def _live_agent(controllers: RemoteControllers, session_id: str) -> Any:
+async def _live_agent(controllers: RemoteDispatch, session_id: str) -> Any:
     await controllers.call(
         "session/prompt",
         {
@@ -33,12 +33,12 @@ async def _live_agent(controllers: RemoteControllers, session_id: str) -> Any:
             "model": "mock",
         },
     )
-    return controllers._agents[session_id]["agent"]
+    return controllers._state.agents[session_id]["agent"]
 
 
 @pytest.mark.asyncio
 async def test_catalog_and_select_are_host_backed(ctx: Any) -> None:
-    controllers = RemoteControllers(ctx)
+    controllers = RemoteDispatch(ctx)
     catalog = await controllers.call("agentPreset/catalog", OWNER)
     assert [row["id"] for row in catalog["presets"]] == ["standard", "minimal"]
     assert catalog["default"] == "standard"
@@ -100,7 +100,7 @@ async def test_select_is_idempotent_and_locked_after_first_turn(ctx: Any) -> Non
 
 @pytest.mark.asyncio
 async def test_prompt_carries_first_preset(ctx: Any) -> None:
-    controllers = RemoteControllers(ctx)
+    controllers = RemoteDispatch(ctx)
     first = await controllers.call(
         "session/prompt",
         {
@@ -130,7 +130,7 @@ async def test_prompt_carries_first_preset(ctx: Any) -> None:
 @pytest.mark.asyncio
 async def test_prompt_with_preset_composes_before_first_step(ctx: Any) -> None:
     """A first prompt carrying a preset binds it before any step starts."""
-    controllers = RemoteControllers(ctx)
+    controllers = RemoteDispatch(ctx)
     await controllers.call(
         "session/prompt",
         {
@@ -142,7 +142,7 @@ async def test_prompt_with_preset_composes_before_first_step(ctx: Any) -> None:
             "preset": "minimal",
         },
     )
-    agent = controllers._agents["s-prompt-preset"]["agent"]
+    agent = controllers._state.agents["s-prompt-preset"]["agent"]
     service = ctx.get("agentPresets")
     assert service.composed_preset(agent) == "minimal"
     session = ctx.sessions.get("s-prompt-preset")
@@ -163,7 +163,7 @@ async def test_prompt_with_different_preset_on_started_session_delivers(
     ctx: Any,
 ) -> None:
     """A prompt preset on a started session is skipped silently; delivery proceeds."""
-    controllers = RemoteControllers(ctx)
+    controllers = RemoteDispatch(ctx)
     await controllers.call(
         "session/prompt",
         {
@@ -175,7 +175,7 @@ async def test_prompt_with_different_preset_on_started_session_delivers(
             "preset": "minimal",
         },
     )
-    agent = controllers._agents["s-started-preset"]["agent"]
+    agent = controllers._state.agents["s-started-preset"]["agent"]
     agent.session.append("turn/start", {"turn": 1})
 
     delivered = await controllers.call(
@@ -192,7 +192,7 @@ async def test_prompt_with_different_preset_on_started_session_delivers(
 
     # Evict the cached handle so the next prompt materializes via resume;
     # the started boundary still skips the preset binding silently.
-    stale = controllers._agents.pop("s-started-preset", None)
+    stale = controllers._state.agents.pop("s-started-preset", None)
     assert stale is not None
     disposed = stale["dispose"]()
     if inspect.isawaitable(disposed):
@@ -222,15 +222,8 @@ async def test_prompt_with_preset_skips_silently_without_registry(
     ctx: Any, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     """Without a preset registry the prompt still delivers and records the header."""
-    controllers = RemoteControllers(ctx)
-    original_get = ctx.get
-
-    def _no_presets(key: str, *args: Any, **kwargs: Any) -> Any:
-        if key == "agentPresets":
-            return None
-        return original_get(key, *args, **kwargs)
-
-    monkeypatch.setattr(ctx, "get", _no_presets)
+    controllers = RemoteDispatch(ctx)
+    controllers._session_ctrl._agent_presets_svc = None
     delivered = await controllers.call(
         "session/prompt",
         {
@@ -242,7 +235,6 @@ async def test_prompt_with_preset_skips_silently_without_registry(
             "preset": "minimal",
         },
     )
-    monkeypatch.setattr(ctx, "get", original_get)
     assert delivered["sessionId"] == "s-no-registry-preset"
     assert delivered["messageId"]
     header = ctx.sessions.get("s-no-registry-preset").header
@@ -273,22 +265,15 @@ def test_preset_projection_validation() -> None:
 async def test_missing_registry_fails_closed(
     ctx: Any, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    controllers = RemoteControllers(ctx)
-    original_get = ctx.get
-
-    def _no_presets(key: str, *args: Any, **kwargs: Any) -> Any:
-        if key == "agentPresets":
-            return None
-        return original_get(key, *args, **kwargs)
-
-    monkeypatch.setattr(ctx, "get", _no_presets)
+    controllers = RemoteDispatch(ctx)
+    controllers._session_ctrl._agent_presets_svc = None
     with pytest.raises(RuntimeError, match="agent preset registry"):
         await controllers.call("agentPreset/catalog", OWNER)
 
 
 @pytest.mark.asyncio
 async def test_preset_registry_validation(ctx: Any) -> None:
-    controllers = RemoteControllers(ctx)
+    controllers = RemoteDispatch(ctx)
     with pytest.raises(PermissionError, match="owner"):
         await controllers.call("agentPreset/catalog", {"principal": {"kind": "guest"}})
     with pytest.raises(ValueError, match="presetId"):

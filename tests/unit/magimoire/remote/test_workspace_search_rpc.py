@@ -6,7 +6,7 @@ from typing import Any
 
 import pytest
 
-from magimoire.remote.controllers import RemoteControllers
+from magimoire.remote.dispatch import RemoteDispatch
 
 
 class _FakeFs:
@@ -36,7 +36,7 @@ class _Ctx:
 @pytest.mark.asyncio
 async def test_workspace_search_delegates_with_root_and_query() -> None:
     fs = _FakeFs()
-    controllers = RemoteControllers(_Ctx(fs))
+    controllers = RemoteDispatch(_Ctx(fs))
     result = await controllers.call(
         "workspace/search", {"path": "/ws", "query": "main"}
     )
@@ -53,7 +53,7 @@ async def test_workspace_search_delegates_with_root_and_query() -> None:
 @pytest.mark.asyncio
 async def test_workspace_search_defaults() -> None:
     fs = _FakeFs()
-    controllers = RemoteControllers(_Ctx(fs))
+    controllers = RemoteDispatch(_Ctx(fs))
     result = await controllers.call("workspace/search", {})
     assert result["path"] == "."
     assert result["query"] == ""
@@ -62,7 +62,7 @@ async def test_workspace_search_defaults() -> None:
 
 @pytest.mark.asyncio
 async def test_workspace_search_validates_params() -> None:
-    controllers = RemoteControllers(_Ctx(_FakeFs()))
+    controllers = RemoteDispatch(_Ctx(_FakeFs()))
     with pytest.raises(ValueError, match="path must be a non-empty string"):
         await controllers.call("workspace/search", {"path": ""})
     with pytest.raises(ValueError, match="path must be a non-empty string"):
@@ -73,6 +73,6 @@ async def test_workspace_search_validates_params() -> None:
 
 @pytest.mark.asyncio
 async def test_workspace_search_unavailable_without_capability() -> None:
-    controllers = RemoteControllers(_Ctx(object()))
+    controllers = RemoteDispatch(_Ctx(object()))
     with pytest.raises(ValueError, match="workspace search is unavailable"):
         await controllers.call("workspace/search", {"path": "/ws", "query": "x"})

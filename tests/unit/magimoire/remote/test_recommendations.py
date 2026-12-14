@@ -8,7 +8,7 @@ from typing import Any
 import pytest
 
 from magimoire import create_harness
-from magimoire.remote.controllers import RemoteControllers
+from magimoire.remote.dispatch import RemoteDispatch
 
 OWNER = {"principal": {"kind": "owner", "id": "web"}}
 GUEST = {"principal": {"kind": "guest", "id": "viewer"}}
@@ -24,18 +24,18 @@ async def ctx(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Any:
 
 
 async def _with_capabilities(
-    controllers: RemoteControllers, capabilities: dict[str, Any]
+    controllers: RemoteDispatch, capabilities: dict[str, Any]
 ) -> dict[str, Any]:
     async def fake_capabilities(_params: dict[str, Any]) -> dict[str, Any]:
         return capabilities
 
-    controllers.host_capabilities = fake_capabilities  # type: ignore[method-assign]
+    controllers._host.host_capabilities = fake_capabilities  # type: ignore[method-assign]
     return await controllers.call("recommendations/list", OWNER)
 
 
 @pytest.mark.asyncio
 async def test_recommendations_follow_live_capabilities(ctx: Any) -> None:
-    controllers = RemoteControllers(ctx)
+    controllers = RemoteDispatch(ctx)
     result = await _with_capabilities(
         controllers,
         {"modelsConfigured": False, "pluginManager": True, "automations": True},
@@ -53,6 +53,6 @@ async def test_recommendations_follow_live_capabilities(ctx: Any) -> None:
 
 @pytest.mark.asyncio
 async def test_recommendations_require_owner(ctx: Any) -> None:
-    controllers = RemoteControllers(ctx)
+    controllers = RemoteDispatch(ctx)
     with pytest.raises(PermissionError, match="owner"):
         await controllers.call("recommendations/list", GUEST)

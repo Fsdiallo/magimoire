@@ -10,7 +10,7 @@ each repository keeps its own source of truth for detail.
 | animas | `Context`, `Service`, `Fiber`, event modes, effects/disposers, YAML loader | — | mount / emit / waterfall / effect; profile loading | — |
 | magimoire | runtime composition, turn loop, sessions, config-layer resolution, native guards, **all dsh base-bundle tools and services** | animas | `ctx.sessions`, `ctx.tools`, `ctx.llm`, `ctx.agents`, `ctx.agentLoop`, `ctx.goals`, `ctx.layers`; base-bundle tool rows; native guard seams | animas kernel primitives |
 | magirunes | optional, on-demand, and third-party tools, providers, guards, bridges | animas + harness | `apply(ctx, config)` components via `magitech.components` / `index.json` | harness service seams (`ctx.tools`, `ctx.llm`, `ctx.compaction`) |
-| magiplace | Web and Desktop hosts (`magi-web`, `magi-desktop`) and desktop packaging | harness + `nicegui-ai` | versioned, fail-closed `HostContract` with explicit `Principal`; AG-UI event projection | harness `RemoteControllers`, `nicegui_ai.mth` component layer, `magirunes` marketplace |
+| magiplace | Web and Desktop hosts (`magi-web`, `magi-desktop`) and desktop packaging | harness + `nicegui-ai` | versioned, fail-closed `HostContract` with explicit `Principal`; AG-UI event projection | harness `RemoteDispatch`, `nicegui_ai.mth` component layer, `magirunes` marketplace |
 
 Ownership is mechanical, not taste: anything mounted by dsh's
 `packages/bundle/base/cordis.patch.yml` belongs to `magimoire`; anything

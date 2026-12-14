@@ -11,7 +11,7 @@ import pytest
 from animas import Context
 
 from magimoire import create_harness
-from magimoire.remote.controllers import RemoteControllers
+from magimoire.remote.dispatch import RemoteDispatch
 from magimoire.session.service import SessionService
 from magimoire.session.stats import (
     derive_session_stats_detail,
@@ -100,7 +100,7 @@ def test_redact_mapping_and_stats_helpers(tmp_path: Path) -> None:
 async def test_session_stats_inspector_and_controller_seams(tmp_path: Path) -> None:
     ctx = create_harness(storage_dir=tmp_path / "sessions")
     await ctx.flush()
-    controllers = RemoteControllers(ctx)
+    controllers = RemoteDispatch(ctx)
     owner = {"kind": "owner", "id": "test"}
 
     # Missing service guards
@@ -121,9 +121,9 @@ async def test_session_stats_inspector_and_controller_seams(tmp_path: Path) -> N
         "available"
     ] is False
 
-    # Create session via agents registry so RemoteControllers shares the live handle
+    # Create session via agents registry so RemoteDispatch shares the live handle
     handle = await ctx.agents.create({"sessionId": "obs-1"})
-    controllers._agents["obs-1"] = handle
+    controllers._state.agents["obs-1"] = handle
     session = handle["agent"].session
     session.append(
         "request/header",
@@ -479,6 +479,10 @@ async def test_session_stats_inspector_and_controller_seams(tmp_path: Path) -> N
     ctx.provide("githubForge", _StubForge())
     ctx.provide("voice", _StubVoice())
     ctx.provide("timeline", _StubTimeline())
+    controllers._host_ctrl._worktrees = ctx.get("worktrees")
+    controllers._host_ctrl._github_forge_svc = ctx.get("githubForge")
+    controllers._host_ctrl._voice = ctx.get("voice")
+    controllers._host_ctrl._timeline = ctx.get("timeline")
 
     caps = await controllers.call("host/capabilities", {})
     assert caps["actionCards"] is True
@@ -594,14 +598,14 @@ async def test_session_stats_inspector_and_controller_seams(tmp_path: Path) -> N
     await ctx.sessions.flush()
     await handle["dispose"]()
     ctx.sessions.close("obs-1")
-    controllers._agents.pop("obs-1", None)
+    controllers._state.agents.pop("obs-1", None)
     await controllers.call(
         "worktree/create",
         {"principal": owner, "sessionId": "obs-1", "slug": "resumed"},
     )
-    assert "obs-1" in controllers._agents
+    assert "obs-1" in controllers._state.agents
 
-    resumed_handle = controllers._agents.pop("obs-1")
+    resumed_handle = controllers._state.agents.pop("obs-1")
     await resumed_handle["dispose"]()
     ctx.sessions.close("obs-1")
     resumed_act = await controllers.call(
@@ -626,7 +630,7 @@ async def test_session_stats_inspector_and_controller_seams(tmp_path: Path) -> N
         "sessions", SessionService(bare_ctx, {"storage_dir": str(tmp_path / "bare")})
     )
     bare_ctx.sessions.create("s")
-    bare_controllers = RemoteControllers(bare_ctx)
+    bare_controllers = RemoteDispatch(bare_ctx)
     bare_owner = {"kind": "owner", "id": "test"}
     with pytest.raises(ValueError, match="actionCards service is unavailable"):
         await bare_controllers.call(
@@ -638,6 +642,7 @@ async def test_session_stats_inspector_and_controller_seams(tmp_path: Path) -> N
         )
 
     bare_ctx.provide("actionCards", ctx.actionCards)
+    bare_controllers._host_ctrl._action_cards_svc = bare_ctx.get("actionCards")
     with pytest.raises(ValueError, match="agent registry is unavailable"):
         await bare_controllers.call(
             "actionCards/act",
@@ -650,6 +655,7 @@ async def test_session_stats_inspector_and_controller_seams(tmp_path: Path) -> N
         )
 
     bare_ctx.provide("worktrees", _StubWorktrees())
+    bare_controllers._host_ctrl._worktrees = bare_ctx.get("worktrees")
     bare_wt = await bare_controllers.call("worktree/list", {"principal": bare_owner})
     assert bare_wt["cwd"] == os.getcwd()
     with pytest.raises(ValueError, match="agent registry is unavailable"):

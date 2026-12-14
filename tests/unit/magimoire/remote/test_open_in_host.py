@@ -7,9 +7,10 @@ from typing import Any
 
 import pytest
 
-import magimoire.remote.controllers as controllers_module
+import magimoire.remote.session as controllers_module
 from magimoire import create_harness
-from magimoire.remote.controllers import RemoteControllers
+from magimoire.remote.dispatch import RemoteDispatch
+from magimoire.remote.session import SessionControllers
 
 OWNER = {"principal": {"kind": "owner", "id": "web"}}
 
@@ -21,7 +22,7 @@ async def ctx(tmp_path: Path) -> Any:
     return harness
 
 
-async def _prompt(controllers: RemoteControllers, session_id: str) -> None:
+async def _prompt(controllers: RemoteDispatch, session_id: str) -> None:
     await controllers.call(
         "session/prompt",
         {
@@ -36,7 +37,7 @@ async def _prompt(controllers: RemoteControllers, session_id: str) -> None:
 async def test_open_in_apps_and_launch(
     ctx: Any, monkeypatch: pytest.MonkeyPatch, tmp_path: Path
 ) -> None:
-    controllers = RemoteControllers(ctx)
+    controllers = RemoteDispatch(ctx)
     await _prompt(controllers, "s-openin")
 
     launched: list[dict[str, Any]] = []
@@ -71,7 +72,7 @@ async def test_open_in_apps_and_launch(
 
 async def test_open_in_requires_owner(ctx: Any) -> None:
     """Non-owner principals are rejected before any session read or launch."""
-    controllers = RemoteControllers(ctx)
+    controllers = RemoteDispatch(ctx)
     await _prompt(controllers, "s-openin-owner")
     intruder = {"principal": {"kind": "user", "id": "mallory"}}
     with pytest.raises(PermissionError):
@@ -86,7 +87,7 @@ async def test_open_in_requires_owner(ctx: Any) -> None:
 
 
 async def test_open_in_unknown_session_rejected(ctx: Any) -> None:
-    controllers = RemoteControllers(ctx)
+    controllers = RemoteDispatch(ctx)
     with pytest.raises(Exception, match="session not found"):
         await controllers.call("openIn/apps", {**OWNER, "sessionId": "missing-session"})
     with pytest.raises(Exception, match="session not found"):
@@ -99,13 +100,13 @@ async def test_open_in_unknown_session_rejected(ctx: Any) -> None:
 async def test_open_in_directory_header_and_fallback_branches(
     ctx: Any, tmp_path: Path
 ) -> None:
-    controllers = RemoteControllers(ctx)
+    controllers = RemoteDispatch(ctx)
     await _prompt(controllers, "s-openin-dirs")
     session = ctx.sessions.read("s-openin-dirs")
     assert session is not None
 
     session.header["cwd"] = str(tmp_path)
-    assert controllers._open_in_directory(session) == str(tmp_path)
+    assert controllers._session._open_in_directory(session) == str(tmp_path)
     session.header.pop("cwd", None)
 
     class _NoServiceCtx:
@@ -113,8 +114,8 @@ async def test_open_in_directory_header_and_fallback_branches(
             del name, strict
             return default
 
-    bare = RemoteControllers(_NoServiceCtx())  # type: ignore[arg-type]
-    assert bare._open_in_directory(session) is None
+    bare = RemoteDispatch(_NoServiceCtx())  # type: ignore[arg-type]
+    assert bare._session._open_in_directory(session) is None
 
     class _EmptyService:
         def get(self, _session: Any) -> str:
@@ -125,17 +126,17 @@ async def test_open_in_directory_header_and_fallback_branches(
             del name, strict
             return _EmptyService()
 
-    empty = RemoteControllers(_EmptyCtx())  # type: ignore[arg-type]
-    assert empty._open_in_directory(session) is None
+    empty = RemoteDispatch(_EmptyCtx())  # type: ignore[arg-type]
+    assert empty._session._open_in_directory(session) is None
 
 
 async def test_open_in_without_directory_offers_nothing(
     ctx: Any, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    controllers = RemoteControllers(ctx)
+    controllers = RemoteDispatch(ctx)
     await _prompt(controllers, "s-openin-nodir")
     monkeypatch.setattr(
-        RemoteControllers, "_open_in_directory", lambda self, session: None
+        SessionControllers, "_open_in_directory", lambda self, session: None
     )
     listed = await controllers.call(
         "openIn/apps", {**OWNER, "sessionId": "s-openin-nodir"}

@@ -7,7 +7,7 @@ from typing import Any
 
 import pytest
 
-from magimoire.remote.controllers import RemoteControllers
+from magimoire.remote.dispatch import RemoteDispatch
 
 
 def _skill(name: str, *, user: bool = True) -> Any:
@@ -42,8 +42,8 @@ class _Ctx:
 def _inject(text: str) -> list[dict[str, Any]]:
     injected: list[dict[str, Any]] = []
     agent = SimpleNamespace(inject=injected.append)
-    controllers = RemoteControllers(_Ctx(_FakeRegistry()))
-    controllers._inject_skill_tags(agent, [{"type": "text", "text": text}])
+    controllers = RemoteDispatch(_Ctx(_FakeRegistry()))
+    controllers._session._inject_skill_tags(agent, [{"type": "text", "text": text}])
     return injected
 
 
@@ -92,23 +92,27 @@ def test_punctuation_prefixed_dollars_do_not_inject() -> None:
 
 def test_agent_without_inject_is_noop() -> None:
     agent = SimpleNamespace()
-    controllers = RemoteControllers(_Ctx(_FakeRegistry()))
-    controllers._inject_skill_tags(agent, [{"type": "text", "text": "$usable hi"}])
+    controllers = RemoteDispatch(_Ctx(_FakeRegistry()))
+    controllers._session._inject_skill_tags(
+        agent, [{"type": "text", "text": "$usable hi"}]
+    )
 
 
 def test_tag_in_non_text_block_is_ignored() -> None:
     injected: list[dict[str, Any]] = []
     agent = SimpleNamespace(inject=injected.append)
-    controllers = RemoteControllers(_Ctx(_FakeRegistry()))
-    controllers._inject_skill_tags(agent, [{"type": "image", "text": "$usable"}])
+    controllers = RemoteDispatch(_Ctx(_FakeRegistry()))
+    controllers._session._inject_skill_tags(
+        agent, [{"type": "image", "text": "$usable"}]
+    )
     assert injected == []
 
 
 def test_duplicate_tag_across_blocks_injects_once() -> None:
     injected: list[dict[str, Any]] = []
     agent = SimpleNamespace(inject=injected.append)
-    controllers = RemoteControllers(_Ctx(_FakeRegistry()))
-    controllers._inject_skill_tags(
+    controllers = RemoteDispatch(_Ctx(_FakeRegistry()))
+    controllers._session._inject_skill_tags(
         agent,
         [
             {"type": "text", "text": "$usable first"},
@@ -121,8 +125,10 @@ def test_duplicate_tag_across_blocks_injects_once() -> None:
 def test_no_registry_is_noop() -> None:
     injected: list[dict[str, Any]] = []
     agent = SimpleNamespace(inject=injected.append)
-    controllers = RemoteControllers(_Ctx(None))
-    controllers._inject_skill_tags(agent, [{"type": "text", "text": "$usable hi"}])
+    controllers = RemoteDispatch(_Ctx(None))
+    controllers._session._inject_skill_tags(
+        agent, [{"type": "text", "text": "$usable hi"}]
+    )
     assert injected == []
 
 
@@ -136,7 +142,7 @@ async def test_prompt_injects_skill_before_user_message(tmp_path: Any) -> None:
     harness_ctx = create_harness(storage_dir=Path(tmp_path))
     await harness_ctx.flush()
     harness_ctx.provide("skills_registry", _FakeRegistry())
-    controllers = RemoteControllers(harness_ctx)
+    controllers = RemoteDispatch(harness_ctx)
     await controllers.call(
         "session/prompt",
         {
@@ -146,7 +152,7 @@ async def test_prompt_injects_skill_before_user_message(tmp_path: Any) -> None:
             "model": "mock",
         },
     )
-    agent = controllers._agents["tag-order"]["agent"]
+    agent = controllers._state.agents["tag-order"]["agent"]
     await agent.when_idle()
     flat = [str(e.payload) for e in agent.session.events]
     skill_at = next(i for i, p in enumerate(flat) if "body of usable" in p)

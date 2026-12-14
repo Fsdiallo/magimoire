@@ -17,7 +17,7 @@ import pytest
 
 from magimoire import create_harness
 from magimoire.llm.service import MockLlmAdapter
-from magimoire.remote.controllers import RemoteControllers
+from magimoire.remote.dispatch import RemoteDispatch
 from magimoire.session.events import EventType
 
 OWNER = {"principal": {"kind": "owner", "id": "web"}}
@@ -49,8 +49,8 @@ def _schedule_ctx(ctx: Any) -> Any:
     return ctx
 
 
-async def _controllers(ctx: Any, **kwargs: Any) -> RemoteControllers:
-    return RemoteControllers(ctx, **kwargs)
+async def _controllers(ctx: Any, **kwargs: Any) -> RemoteDispatch:
+    return RemoteDispatch(ctx, **kwargs)
 
 
 # ---------------------------------------------------------------------------
@@ -219,7 +219,7 @@ async def test_schedule_run_delivers_the_prompt(ctx: Any) -> None:
 
     await _wait_for(_has_user_message)
     assert session is not None
-    assert controllers._agents[session_id]["agent"] is not None
+    assert controllers._state.agents[session_id]["agent"] is not None
 
     # A session target delivers into the named session instead.
     await controllers.call(
@@ -284,14 +284,7 @@ async def test_session_prompt_carries_effort(
             created.append(options)
             return {"agent": _Agent(), "dispose": lambda: None}
 
-    original_get = ctx.get
-
-    def _fake_get(key: str, *args: Any, **kwargs: Any) -> Any:
-        if key == "agents":
-            return _Agents()
-        return original_get(key, *args, **kwargs)
-
-    monkeypatch.setattr(ctx, "get", _fake_get)
+    controllers._session_ctrl._agent_registry = _Agents()
     await controllers.call(
         "session/prompt",
         {
@@ -395,14 +388,7 @@ async def test_session_prompt_image_validation(
             "session/prompt",
             {"sessionId": "s1", "text": "hi", "images": [{"data": "aaaa"}]},
         )
-    original_get = ctx.get
-
-    def _no_store(key: str, *args: Any, **kwargs: Any) -> Any:
-        if key == "attachments":
-            return None
-        return original_get(key, *args, **kwargs)
-
-    monkeypatch.setattr(ctx, "get", _no_store)
+    controllers._session_ctrl._attachments = None
     with pytest.raises(ValueError, match="attachment store"):
         await controllers.call(
             "session/prompt",
@@ -521,14 +507,7 @@ async def test_goal_service_unavailable_fails_closed(
         "session/prompt",
         {"sessionId": "s-g", "text": "hi", "provider": "mock", "model": "mock"},
     )
-    original_get = ctx.get
-
-    def _no_goals(key: str, *args: Any, **kwargs: Any) -> Any:
-        if key == "goals":
-            return None
-        return original_get(key, *args, **kwargs)
-
-    monkeypatch.setattr(ctx, "get", _no_goals)
+    controllers._schedule_ctrl._goals = None
     with pytest.raises(RuntimeError, match="goal service is unavailable"):
         await controllers.call("goal/get", {**OWNER, "sessionId": "s-g"})
     with pytest.raises(RuntimeError, match="goal service is unavailable"):

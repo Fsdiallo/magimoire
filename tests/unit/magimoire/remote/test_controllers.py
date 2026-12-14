@@ -11,7 +11,8 @@ import pytest
 
 from magimoire import create_harness
 from magimoire.llm.adapter_failure import LlmError
-from magimoire.remote.controllers import RemoteControllers
+from magimoire.remote.dispatch import RemoteDispatch, _resolve
+from magimoire.remote.shared import desktop_file_manager
 
 
 @pytest.fixture
@@ -23,7 +24,7 @@ async def ctx(tmp_path: Path) -> Any:
 
 @pytest.mark.asyncio
 async def test_session_methods(ctx: Any) -> None:
-    controllers = RemoteControllers(ctx)
+    controllers = RemoteDispatch(ctx)
     assert await controllers.call("session/list") == {"sessions": []}
 
     created = await controllers.call("session/create", {"sessionId": "s1"})
@@ -88,22 +89,17 @@ async def test_session_methods(ctx: Any) -> None:
 async def test_prompt_validation_and_missing_agent(
     ctx: Any, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    controllers = RemoteControllers(ctx)
+    controllers = RemoteDispatch(ctx)
     with pytest.raises(ValueError, match="text"):
         await controllers.call("session/prompt", {"sessionId": "s", "text": ""})
-    original = ctx.get
-    monkeypatch.setattr(
-        ctx,
-        "get",
-        lambda key, *a, **k: None if key == "agents" else original(key, *a, **k),
-    )
+    controllers._session_ctrl._agent_registry = None
     with pytest.raises(ValueError, match="agent registry"):
         await controllers.call("session/prompt", {"sessionId": "s", "text": "hello"})
 
 
 @pytest.mark.asyncio
 async def test_workspace_methods(ctx: Any, tmp_path: Path) -> None:
-    controllers = RemoteControllers(ctx)
+    controllers = RemoteDispatch(ctx)
     sample = tmp_path / "sample.txt"
     sample.write_text("hello", encoding="utf-8")
     stat = await controllers.call("workspace/stat", {"path": str(sample)})
@@ -159,7 +155,7 @@ async def test_job_methods(ctx: Any, monkeypatch: pytest.MonkeyPatch) -> None:
         "get",
         lambda key, *a, **k: _Jobs() if key == "jobs" else original_get(key, *a, **k),
     )
-    controllers = RemoteControllers(ctx)
+    controllers = RemoteDispatch(ctx)
     job_id = "job-1"
     listed = await controllers.call("job/list")
     assert any(job["id"] == job_id for job in listed["jobs"])
@@ -172,21 +168,35 @@ async def test_job_methods(ctx: Any, monkeypatch: pytest.MonkeyPatch) -> None:
     with pytest.raises(ValueError, match="jobId"):
         await controllers.call("job/get", {"jobId": ""})
 
-    original = ctx.get
-    monkeypatch.setattr(
-        ctx,
-        "get",
-        lambda key, *a, **k: None if key == "jobs" else original(key, *a, **k),
-    )
+    controllers._jobs_ctrl._jobs_svc = None
     with pytest.raises(ValueError, match="job registry"):
         await controllers.call("job/list")
 
 
 @pytest.mark.asyncio
+def test_dispatch_resolve_legacy_fake_context() -> None:
+    """Plain fakes without ``strict`` support fall back to attribute access."""
+
+    class _LegacyCtx:
+        sessions = "sentinel-sessions"
+
+        def get(self, name: str, default: Any = None, **kwargs: Any) -> Any:
+            if kwargs:
+                raise TypeError("strict kwarg unsupported")
+            return default
+
+    assert _resolve(_LegacyCtx(), "sessions") == "sentinel-sessions"
+    assert _resolve(_LegacyCtx(), "missing") is None
+
+
 async def test_settings_terminal_and_dispatch(ctx: Any) -> None:
-    controllers = RemoteControllers(ctx)
+    controllers = RemoteDispatch(ctx)
     with pytest.raises(ValueError, match="unknown remote method"):
         await controllers.call("unknown", {})
+    # Underscore spellings normalize to slash wire keys inside dispatch.
+    assert await controllers.call("session_list") == await controllers.call(
+        "session/list"
+    )
     with pytest.raises(ValueError, match="key"):
         await controllers.call("settings/get", {"key": ""})
     import uuid
@@ -227,7 +237,7 @@ async def test_settings_terminal_and_dispatch(ctx: Any) -> None:
 
 @pytest.mark.asyncio
 async def test_controller_reuse_and_sync_dispose(ctx: Any) -> None:
-    controllers = RemoteControllers(ctx)
+    controllers = RemoteDispatch(ctx)
     with pytest.raises(ValueError, match="session not found"):
         await controllers.call("session/events", {"sessionId": "missing"})
 
@@ -240,10 +250,10 @@ async def test_controller_reuse_and_sync_dispose(ctx: Any) -> None:
         {"sessionId": "reuse", "text": "two", "provider": "mock", "model": "mock"},
     )
     assert first["messageId"] != second["messageId"]
-    assert len(controllers._agents) == 1
+    assert len(controllers._state.agents) == 1
 
     disposed: list[str] = []
-    controllers._agents["sync"] = {
+    controllers._state.agents["sync"] = {
         "agent": object(),
         "dispose": lambda: disposed.append("sync"),
     }
@@ -253,17 +263,17 @@ async def test_controller_reuse_and_sync_dispose(ctx: Any) -> None:
 
 @pytest.mark.asyncio
 async def test_session_close_detaches_before_dispose_error(ctx: Any) -> None:
-    controllers = RemoteControllers(ctx)
+    controllers = RemoteDispatch(ctx)
     created = await controllers.call("session/create", {"sessionId": "close-error"})
     assert created["sessionId"] == "close-error"
 
     def _boom() -> None:
         raise RuntimeError("dispose failed")
 
-    controllers._agents["close-error"] = {"agent": object(), "dispose": _boom}
+    controllers._state.agents["close-error"] = {"agent": object(), "dispose": _boom}
     with pytest.raises(RuntimeError, match="dispose failed"):
         await controllers.call("session/close", {"sessionId": "close-error"})
-    assert "close-error" not in controllers._agents
+    assert "close-error" not in controllers._state.agents
 
 
 @pytest.mark.asyncio
@@ -278,7 +288,7 @@ async def test_settings_service_unavailable(
         "get",
         lambda key, *a, **k: None if key == "settings" else original_get(key, *a, **k),
     )
-    controllers = RemoteControllers(harness)
+    controllers = RemoteDispatch(harness)
     with pytest.raises(ValueError, match="settings service is unavailable"):
         await controllers.call("settings/get", {"key": "x"})
 
@@ -295,7 +305,7 @@ async def test_terminal_controller_validation(
         "get",
         lambda key, *a, **k: None if key == "terminal" else original_get(key, *a, **k),
     )
-    controllers = RemoteControllers(harness)
+    controllers = RemoteDispatch(harness)
     with pytest.raises(ValueError, match="terminal service is unavailable"):
         await controllers.call("terminal/read", {"terminalId": "x"})
     monkeypatch.setattr(harness, "get", original_get)
@@ -320,6 +330,7 @@ async def test_terminal_controller_validation(
             _Terminal() if key == "terminal" else original_get(key, *a, **k)
         ),
     )
+    controllers = RemoteDispatch(harness)
     assert await controllers.call(
         "terminal/write", {"terminalId": "t", "data": "x"}
     ) == {"terminalId": "t", "written": 1}
@@ -331,7 +342,7 @@ async def test_schedule_service_unavailable_without_mount(tmp_path: Path) -> Non
     from animas import Context
 
     bare = Context()
-    controllers = RemoteControllers(bare)
+    controllers = RemoteDispatch(bare)
     with pytest.raises(RuntimeError, match="schedule service is unavailable"):
         await controllers.call(
             "schedule/list", {"principal": {"kind": "owner", "id": "web"}}
@@ -341,7 +352,7 @@ async def test_schedule_service_unavailable_without_mount(tmp_path: Path) -> Non
 @pytest.mark.asyncio
 async def test_llm_catalog_methods(ctx: Any) -> None:
     """llm/providers/list and llm/models/list surface the adapter registry."""
-    controllers = RemoteControllers(ctx)
+    controllers = RemoteDispatch(ctx)
     # The base bundle mounts no adapter routes, so the catalog starts empty.
     assert await controllers.call("llm/providers/list") == {"providers": []}
     with pytest.raises(LlmError, match="no adapter registered"):
@@ -369,7 +380,7 @@ async def test_configurable_providers_and_live_configure_remove(
     await harness.flush()
     profile_file = tmp_path / "profile.yaml"
     harness.provide("profileContext", {"name": "web", "profileFile": str(profile_file)})
-    controllers = RemoteControllers(harness)
+    controllers = RemoteDispatch(harness)
     owner = {"kind": "owner", "id": "web"}
 
     # Dormant by default: directory has openrouter/openai/anthropic, active providers == []
@@ -414,12 +425,10 @@ async def test_configurable_providers_and_live_configure_remove(
     )
 
     # Configure without credentials service raises RuntimeError when apiKey supplied
-    orig_get = harness.get
-    monkeypatch.setattr(
-        harness,
-        "get",
-        lambda key, *a, **k: None if key == "credentials" else orig_get(key, *a, **k),
-    )
+    _real_credentials = controllers._llm_ctrl._credentials
+    _real_llm = controllers._llm_ctrl._llm
+    _real_loader_svc = controllers._llm_ctrl._loader_svc
+    controllers._llm_ctrl._credentials = None
     listing_no_creds = await controllers.call(
         "llm/configurable-providers/list", {"principal": owner}
     )
@@ -430,25 +439,19 @@ async def test_configurable_providers_and_live_configure_remove(
             {"principal": owner, "provider": "openai", "apiKey": "sk-test"},
         )
     # Missing llm raises ValueError
-    monkeypatch.setattr(
-        harness,
-        "get",
-        lambda key, *a, **k: None if key == "llm" else orig_get(key, *a, **k),
-    )
+    controllers._llm_ctrl._llm = None
     with pytest.raises(ValueError, match="llm service is unavailable"):
         await controllers.call("llm/providers/list")
     # Missing loader raises ValueError
-    monkeypatch.setattr(
-        harness,
-        "get",
-        lambda key, *a, **k: None if key == "loader" else orig_get(key, *a, **k),
-    )
-    assert controllers._conduit_providers() == {}
+    controllers._llm_ctrl._loader_svc = None
+    assert controllers._llm._conduit_providers() == {}
     with pytest.raises(ValueError, match="loader service is unavailable"):
-        controllers._loader()
-    monkeypatch.setattr(harness, "get", orig_get)
+        controllers._llm._loader()
 
     # Remove openrouter drops route live
+    controllers._llm_ctrl._credentials = _real_credentials
+    controllers._llm_ctrl._llm = _real_llm
+    controllers._llm_ctrl._loader_svc = _real_loader_svc
     removed = await controllers.call(
         "llm/providers/remove", {"principal": owner, "provider": "openrouter"}
     )
@@ -477,7 +480,7 @@ async def test_capabilities_inventory_and_plugin_rpcs(
     """host/capabilities, pluginInventory/list, and plugins/* reflect live Animas state."""
     harness = create_harness(storage_dir=tmp_path)
     await harness.flush()
-    controllers = RemoteControllers(harness)
+    controllers = RemoteDispatch(harness)
     owner = {"kind": "owner", "id": "web"}
 
     caps = await controllers.call("host/capabilities", {})
@@ -500,6 +503,7 @@ async def test_capabilities_inventory_and_plugin_rpcs(
 
     # Desktop profile enables browser capability
     harness.provide("profileContext", {"name": "desktop"})
+    controllers = RemoteDispatch(harness)
     caps_desktop = await controllers.call("host/capabilities", {})
     assert caps_desktop["profile"] == "desktop"
     assert caps_desktop["browser"] is True
@@ -542,7 +546,10 @@ async def test_capabilities_inventory_and_plugin_rpcs(
         async def read_bundle_detail(self, name: str) -> dict[str, Any]:
             return {"name": name, "status": "ok"}
 
-    harness.provide("pluginManager", _PM())
+    _pm = _PM()
+    harness.provide("pluginManager", _pm)
+    controllers._plugins_ctrl._plugin_manager_svc = _pm
+    controllers._host_ctrl._plugin_manager_svc = _pm
     assert (await controllers.call("host/capabilities", {}))["pluginManager"] is True
     listed = await controllers.call("plugins/list", {"principal": owner})
     assert listed["bundles"][0]["name"] == "kilo-gateway-provider"
@@ -581,14 +588,9 @@ async def test_capabilities_inventory_and_plugin_rpcs(
     )["status"] == "ok"
 
     # Branch coverage when loader/components absent
-    orig_get = harness.get
-    monkeypatch.setattr(
-        harness,
-        "get",
-        lambda key, *a, **k: (
-            None if key in ("loader", "components", "llm") else orig_get(key, *a, **k)
-        ),
-    )
+    controllers._plugins_ctrl._loader = None
+    controllers._plugins_ctrl._components = None
+    controllers._host_ctrl._llm = None
     assert await controllers.call("pluginInventory/list", {"principal": owner}) == {
         "entries": [],
         "components": [],
@@ -596,15 +598,14 @@ async def test_capabilities_inventory_and_plugin_rpcs(
     assert (await controllers.call("host/capabilities", {}))[
         "modelsConfigured"
     ] is False
-    monkeypatch.setattr(harness, "get", orig_get)
 
 
 @pytest.mark.asyncio
 async def test_llm_discover_models(ctx: Any) -> None:
     """Verifies the llm/discover-models remote handler."""
-    from magimoire.remote.controllers import RemoteControllers
+    from magimoire.remote.dispatch import RemoteDispatch
 
-    controllers = RemoteControllers(ctx)
+    controllers = RemoteDispatch(ctx)
     owner = {"kind": "owner", "id": "test"}
 
     await controllers.call(
@@ -632,9 +633,9 @@ async def test_llm_discover_models(ctx: Any) -> None:
 @pytest.mark.asyncio
 async def test_llm_discover_models_requires_owner(ctx: Any) -> None:
     """Verifies the handler requires owner authentication."""
-    from magimoire.remote.controllers import RemoteControllers
+    from magimoire.remote.dispatch import RemoteDispatch
 
-    controllers = RemoteControllers(ctx)
+    controllers = RemoteDispatch(ctx)
 
     with pytest.raises(PermissionError, match="owner"):
         await controllers.call("llm/discover-models", {"settingsNs": "llm-conduit"})
@@ -643,9 +644,9 @@ async def test_llm_discover_models_requires_owner(ctx: Any) -> None:
 @pytest.mark.asyncio
 async def test_llm_discover_models_requires_settings_ns(ctx: Any) -> None:
     """Verifies the handler requires a non-empty settingsNs."""
-    from magimoire.remote.controllers import RemoteControllers
+    from magimoire.remote.dispatch import RemoteDispatch
 
-    controllers = RemoteControllers(ctx)
+    controllers = RemoteDispatch(ctx)
     owner = {"kind": "owner", "id": "test"}
 
     with pytest.raises(ValueError, match="settingsNs"):
@@ -660,9 +661,9 @@ async def test_llm_discover_models_requires_settings_ns(ctx: Any) -> None:
 @pytest.mark.asyncio
 async def test_llm_discover_models_validates_param_types(ctx: Any) -> None:
     """Verifies the handler validates parameter types."""
-    from magimoire.remote.controllers import RemoteControllers
+    from magimoire.remote.dispatch import RemoteDispatch
 
-    controllers = RemoteControllers(ctx)
+    controllers = RemoteDispatch(ctx)
     owner = {"kind": "owner", "id": "test"}
 
     await controllers.call(
@@ -712,9 +713,9 @@ async def test_llm_discover_models_validates_param_types(ctx: Any) -> None:
 @pytest.mark.asyncio
 async def test_llm_discover_models_trims_and_ignores_blanks(ctx: Any) -> None:
     """Verifies string params trim whitespace, blank baseURL is ignored, and apiKey passes through."""
-    from magimoire.remote.controllers import RemoteControllers
+    from magimoire.remote.dispatch import RemoteDispatch
 
-    controllers = RemoteControllers(ctx)
+    controllers = RemoteDispatch(ctx)
     owner = {"kind": "owner", "id": "test"}
 
     await controllers.call(
@@ -759,7 +760,7 @@ async def test_credentials_discovery_and_revision_fence(
 
     harness = create_harness(storage_dir=tmp_path)
     await harness.flush()
-    controllers = RemoteControllers(harness)
+    controllers = RemoteDispatch(harness)
     owner = {"kind": "owner", "id": "web"}
     guest = {"kind": "guest", "id": "viewer"}
 
@@ -918,7 +919,7 @@ async def test_credentials_discovery_and_revision_fence(
         },
     )
     assert cfg1["revision"] == 1
-    saved_relay = controllers._conduit_providers()["relay"]
+    saved_relay = controllers._llm._conduit_providers()["relay"]
     assert saved_relay["headers"] == {"x-custom": "keep"}
     assert saved_relay["reasoning"] == "high"
     assert saved_relay["retryPolicy"] == {"mode": "always"}
@@ -998,7 +999,7 @@ async def test_credentials_discovery_and_revision_fence(
             "expectedRevision": 2,
         },
     )
-    assert controllers._conduit_providers()["tuned"]["retryPolicy"] == {
+    assert controllers._llm._conduit_providers()["tuned"]["retryPolicy"] == {
         "mode": "always",
         "maxRetries": 9,
         "retryableCodes": ["SERVER"],
@@ -1016,7 +1017,7 @@ async def test_credentials_discovery_and_revision_fence(
             "expectedRevision": 3,
         },
     )
-    assert controllers._conduit_providers()["tuned"]["retryPolicy"] == {
+    assert controllers._llm._conduit_providers()["tuned"]["retryPolicy"] == {
         "mode": "normal",
         "maxRetries": 9,
         "retryableCodes": ["SERVER"],
@@ -1034,7 +1035,7 @@ async def test_credentials_discovery_and_revision_fence(
             "expectedRevision": 4,
         },
     )
-    assert "retryPolicy" not in controllers._conduit_providers()["modeonly"]
+    assert "retryPolicy" not in controllers._llm._conduit_providers()["modeonly"]
 
     # Rejected profile validation never stores an orphaned apiKey
     with pytest.raises(LlmError):
@@ -1080,7 +1081,7 @@ async def test_deliver_text_reselects_model_dispatches_slash_and_plan_rpcs(
             yield {"type": "finish", "reason": {"kind": "stop"}}
 
     ctx.llm.register_adapter(["openrouter"], _MultiAdapter())
-    controllers = RemoteControllers(ctx)
+    controllers = RemoteDispatch(ctx)
     owner = {"kind": "owner", "id": "web"}
 
     await controllers.call(
@@ -1093,7 +1094,7 @@ async def test_deliver_text_reselects_model_dispatches_slash_and_plan_rpcs(
             "model": "m1",
         },
     )
-    agent = controllers._agents["s-turn2"]["agent"]
+    agent = controllers._state.agents["s-turn2"]["agent"]
     await agent.when_idle()
 
     # Turn 2 changes model + effort on existing handle
@@ -1168,13 +1169,13 @@ async def test_deliver_text_reselects_model_dispatches_slash_and_plan_rpcs(
         {"principal": owner, "sessionId": "s-turn2", "text": "/etc/hosts"},
     )
     assert "commandResult" not in passthrough
-    assert await controllers._deliver_text(
+    assert await controllers._session._deliver_text(
         "s-turn2", [{"type": "text", "text": "plain"}], {}
     )
     await agent.when_idle()
 
     # Persisted session without live agent can still report plan/status
-    controllers._agents.pop("s-turn2")
+    controllers._state.agents.pop("s-turn2")
     persisted_status = await controllers.call(
         "plan/status", {"principal": owner, "sessionId": "s-turn2"}
     )
@@ -1204,18 +1205,12 @@ async def test_deliver_text_reselects_model_dispatches_slash_and_plan_rpcs(
         await controllers.call(
             "plan/set", {"principal": owner, "sessionId": "missing-s", "active": True}
         )
-    orig_get = ctx.get
-    monkeypatch.setattr(
-        ctx,
-        "get",
-        lambda k, *a, **kw: None if k == "planMode" else orig_get(k, *a, **kw),
-    )
+    controllers._schedule_ctrl._plan_mode = None
     with pytest.raises(RuntimeError, match="plan mode service"):
         await controllers.call(
             "plan/status", {"principal": owner, "sessionId": "s-turn2"}
         )
-    monkeypatch.undo()
-    monkeypatch.setattr("magimoire.remote.controllers.sys.platform", "darwin")
-    assert controllers._desktop_file_manager() == "Finder"
-    monkeypatch.setattr("magimoire.remote.controllers.sys.platform", "win32")
-    assert controllers._desktop_file_manager() == "Explorer"
+    monkeypatch.setattr("magimoire.remote.shared.sys.platform", "darwin")
+    assert desktop_file_manager() == "Finder"
+    monkeypatch.setattr("magimoire.remote.shared.sys.platform", "win32")
+    assert desktop_file_manager() == "Explorer"
