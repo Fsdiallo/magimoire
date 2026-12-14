@@ -48,6 +48,11 @@ EXPECTED_ROWS = [
         "config": {},
     },
     {
+        "id": "interactive-commands",
+        "name": "magimoire.commands.interactive:apply",
+        "config": {},
+    },
+    {
         "id": "feedback",
         "name": "magimoire.feedback.service:apply",
         "config": {},
@@ -493,6 +498,11 @@ EXPECTED_ROWS = [
         "id": "goals",
         "name": "magimoire.goal.service:GoalService",
         "config": {"defaultMaxGoalRounds": 256},
+    },
+    {
+        "id": "goal-command",
+        "name": "magimoire.goal.command:apply",
+        "config": {},
     },
     {
         "id": "goal-round-driver",
