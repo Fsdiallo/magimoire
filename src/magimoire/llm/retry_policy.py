@@ -109,7 +109,9 @@ def _is_finite_number(value: Any) -> bool:
     )
 
 
-def _resolve_backoff(config: Any, path: str) -> tuple[float, float, float]:
+def _resolve_backoff(
+    config: Mapping[str, Any] | None, path: str
+) -> tuple[float, float, float]:
     """Resolve backoff fields from nested ``backoff`` and/or flattened keys.
 
     ``to_wire()`` emits flattened top-level delay keys, so the resolver
@@ -119,8 +121,6 @@ def _resolve_backoff(config: Any, path: str) -> tuple[float, float, float]:
     flattened: dict[str, Any] = {}
     nested: Mapping[str, Any] = {}
     if config is not None:
-        if not isinstance(config, Mapping):
-            raise ValueError(f"{path} must be a mapping")
         raw_nested = config.get("backoff")
         if raw_nested is not None:
             if not isinstance(raw_nested, Mapping):
