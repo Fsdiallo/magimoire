@@ -5,7 +5,7 @@ from typing import ClassVar
 from animas import Context
 
 import magimoire
-from magimoire import MockLLMProvider
+from magimoire.llm.service import MockLlmAdapter
 
 
 class _MockProviderComponent:
@@ -14,7 +14,7 @@ class _MockProviderComponent:
     inject: ClassVar[list[str]] = ["llm"]
 
     def __init__(self, ctx: Context) -> None:
-        ctx.llm.register_provider("mock", MockLLMProvider())
+        ctx.llm.register_adapter(["mock"], MockLlmAdapter())
 
 
 def test_package_exports() -> None:
@@ -36,9 +36,9 @@ def test_create_harness_default() -> None:
     assert ctx.has("layers")
     assert ctx.has("agentLoop")
     assert ctx.has("components")
-    assert not ctx.llm.providers
+    assert not ctx.llm.list_providers()
 
     # With the mock provider mounted as a test-only component
     ctx_mock = magimoire.create_harness()
     ctx_mock.use(_MockProviderComponent)
-    assert "mock" in ctx_mock.llm.providers
+    assert "mock" in {p["id"] for p in ctx_mock.llm.list_providers()}

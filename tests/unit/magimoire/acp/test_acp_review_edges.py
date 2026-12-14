@@ -17,7 +17,7 @@ from magimoire.attachments.service import (
     AttachmentStore,
     decode_canonical_base64,
 )
-from magimoire.llm.service import MockLlmAdapter, MockLLMProvider
+from magimoire.llm.service import MockLlmAdapter
 from magimoire.sdk.protocol import JsonRpcLineTransport
 
 
@@ -32,7 +32,7 @@ class _Writer:
 async def _server(tmp_path: Path) -> tuple[Any, AcpServer]:
     ctx = create_harness(storage_dir=tmp_path)
     await ctx.flush()
-    ctx.llm.register_provider("mock", MockLLMProvider())
+
     ctx.llm.register_adapter(["mock"], MockLlmAdapter())
     transport = JsonRpcLineTransport(asyncio.StreamReader(), _Writer())  # type: ignore[arg-type]
     return ctx, AcpServer(ctx, transport, {"provider": "mock", "model": "mock"})

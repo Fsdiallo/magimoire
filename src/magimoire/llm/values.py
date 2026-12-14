@@ -338,10 +338,3 @@ def deep_equal_json(left: Any, right: Any) -> bool:
             continue
         return False
     return True
-
-
-assertNever = assert_never
-deepFreeze = deep_freeze
-snapshotJsonValue = snapshot_json_value
-isJsonValue = is_json_value
-deepEqualJson = deep_equal_json

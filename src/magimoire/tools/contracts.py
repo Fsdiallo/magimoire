@@ -175,9 +175,6 @@ class ToolExecution(TypedDict):
     token: Any
 
 
-ToolDispatchExecution = ToolExecution
-
-
 class ToolRunContext(ToolExecution):
     """Execution context handed to a tool body."""
 
@@ -332,7 +329,6 @@ __all__ = [
     "ToolBatchResult",
     "ToolCallResult",
     "ToolDefinition",
-    "ToolDispatchExecution",
     "ToolErrorInfo",
     "ToolExecution",
     "ToolExecutionFailure",

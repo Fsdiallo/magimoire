@@ -10,7 +10,7 @@ from animas import Context
 from magimoire.system_prompt.service import SystemPromptService
 from magimoire.tools.fs_search import _relative, handle_glob, handle_grep
 from magimoire.tools.fs_search import apply as fs_search_apply
-from magimoire.tools.service import ToolCallData, ToolService
+from magimoire.tools.service import ToolCallData, ToolsService
 
 
 @pytest.fixture
@@ -82,7 +82,7 @@ def test_grep_validation(workspace: Path) -> None:
 @pytest.mark.asyncio
 async def test_fs_search_component_registers_both_tools(tmp_path: Path) -> None:
     ctx = Context()
-    ctx.use(ToolService)
+    ctx.use(ToolsService)
     ctx.use(SystemPromptService)
     await ctx.flush()
     fs_search_apply(ctx, config={"workspace_root": str(tmp_path)})

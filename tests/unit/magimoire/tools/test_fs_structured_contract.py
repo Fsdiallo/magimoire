@@ -19,7 +19,7 @@ from magimoire.tools import fs_apply_patch as patch_module
 from magimoire.tools import fs_presentation as pres
 from magimoire.tools import native_executor
 from magimoire.tools.fs_observations import FsSandboxController
-from magimoire.tools.service import ToolService
+from magimoire.tools.service import ToolsService
 
 
 class _Session:
@@ -31,7 +31,7 @@ async def _mounted(
 ) -> Context:
     ctx = Context()
     ctx.use(SystemPromptService)
-    ctx.use(ToolService)
+    ctx.use(ToolsService)
     await ctx.flush()
     fs_module.apply(ctx, {"workspace_root": tmp_path, "apply_patch": patch})
     if policy:

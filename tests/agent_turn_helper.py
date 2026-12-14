@@ -11,7 +11,7 @@ from typing import Any, ClassVar
 
 from magimoire.cli import summarize_headless_outcome
 from magimoire.llm.message import create_user_message
-from magimoire.llm.service import MockLlmAdapter, MockLLMProvider
+from magimoire.llm.service import MockLlmAdapter
 
 
 class MockProviderComponent:
@@ -20,7 +20,7 @@ class MockProviderComponent:
     inject: ClassVar[list[str]] = ["llm"]
 
     def __init__(self, ctx: Any) -> None:
-        ctx.llm.register_provider("mock", MockLLMProvider())
+
         ctx.llm.register_adapter(["mock"], MockLlmAdapter())
 
 

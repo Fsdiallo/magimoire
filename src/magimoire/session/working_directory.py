@@ -44,7 +44,7 @@ class WorkingDirectoryService(Service):
         if not os.path.isabs(directory):
             raise ValueError("working-directory: defaultDirectory must be absolute")
         self.default_directory = directory
-        self.defaultDirectory = directory
+
         self._pending: WeakKeyDictionary[Session, asyncio.Task[Any]] = (
             WeakKeyDictionary()
         )

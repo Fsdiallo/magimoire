@@ -13,7 +13,7 @@ from animas import Context
 from magimoire.shell.service import LocalShellService
 from magimoire.system_prompt.service import SystemPromptService
 from magimoire.tools.bash_tool import apply, handle_bash
-from magimoire.tools.service import ToolService
+from magimoire.tools.service import ToolsService
 
 
 class _LocalShell:
@@ -204,7 +204,7 @@ async def test_bash_component_integration() -> None:
     ctx = Context()
     ctx.use(SystemPromptService)
     ctx.use(LocalShellService)
-    ctx.use(ToolService)
+    ctx.use(ToolsService)
     ctx.use(apply)
     await ctx.flush()
 
@@ -223,7 +223,7 @@ async def test_bash_component_registers_system_prompt_section() -> None:
     ctx = Context()
     ctx.use(SystemPromptService)
     ctx.use(LocalShellService)
-    ctx.use(ToolService)
+    ctx.use(ToolsService)
     ctx.use(apply)
     await ctx.flush()
 

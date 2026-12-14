@@ -17,9 +17,9 @@ from typing import Any, ClassVar
 import pytest
 from animas import Context
 
-from magimoire import MockLLMProvider, create_harness
+from magimoire import create_harness
 from magimoire.agent.cancellation import AbortSignal
-from magimoire.llm.types import ModelChunk, ModelResponse
+from magimoire.llm.service import LlmAdapter, MockLlmAdapter
 from magimoire.session.events import EventType, ToolCallData
 from magimoire.session.format import (
     SessionFormatUnsupportedError,
@@ -43,7 +43,7 @@ class _MockProviderComponent:
     inject: ClassVar[list[str]] = ["llm"]
 
     def __init__(self, ctx: Context) -> None:
-        ctx.llm.register_provider("mock", MockLLMProvider())
+        ctx.llm.register_adapter(["mock"], MockLlmAdapter())
 
 
 def _dump(value: Any) -> str:
@@ -755,24 +755,25 @@ async def test_acceptance_rename_pins_against_auto_title(tmp_path: Path) -> None
 # ---------------------------------------------------------------------------
 
 
-class _RecordingProvider:
-    """Provider that records adapter invocations in call order."""
+class _RecordingAdapter(LlmAdapter):
+    """Adapter that records dispatches in call order."""
 
     def __init__(self, order: list[str]) -> None:
         self.order = order
         self.calls = 0
 
-    async def generate(
-        self, messages: list[dict[str, Any]], **kwargs: Any
-    ) -> ModelResponse:
-        return ModelResponse(text="hello")
-
-    async def stream(
-        self, messages: list[dict[str, Any]], **kwargs: Any
-    ) -> AsyncIterator[ModelChunk]:
+    async def stream(self, options: Any) -> AsyncIterator[dict[str, Any]]:
+        del options
         self.calls += 1
         self.order.append("adapter")
-        yield ModelChunk(text="hello")
+        yield {"type": "block-start", "index": 0, "blockType": "text"}
+        yield {"type": "text-delta", "index": 0, "text": "hello"}
+        yield {
+            "type": "block-end",
+            "index": 0,
+            "block": {"type": "text", "text": "hello"},
+        }
+        yield {"type": "finish", "reason": {"kind": "stop"}}
 
 
 async def _drain(stream: Any) -> list[Any]:
@@ -795,9 +796,8 @@ async def test_acceptance_failing_flush_blocks_llm_and_tool_dispatch(
     ctx.use(_MockProviderComponent)
     await ctx.flush()
     order: list[str] = []
-    provider = _RecordingProvider(order)
-    ctx.llm.register_provider("rec", provider)
-    ctx.llm.set_active_provider("rec")
+    provider = _RecordingAdapter(order)
+    ctx.llm.register_adapter(["rec"], provider)
     session = ctx.sessions.create("dispatch-gate")
     ran = False
 
@@ -816,7 +816,16 @@ async def test_acceptance_failing_flush_blocks_llm_and_tool_dispatch(
     )
 
     with pytest.raises(RuntimeError, match="disk unavailable"):
-        await _drain(ctx.llm.stream(messages=[], session_id=session.session_id))
+        await _drain(
+            ctx.llm.stream(
+                {
+                    "provider": "rec",
+                    "model": "mock",
+                    "messages": [],
+                    "sessionId": session.session_id,
+                }
+            )
+        )
     assert order == []
     assert provider.calls == 0
 

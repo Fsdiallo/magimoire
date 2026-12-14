@@ -624,13 +624,8 @@ class ToolsService(Service):
             _EXECUTION_DEPTH.reset(token)
 
 
-ToolService = ToolsService
-ToolRuntime = ToolsService
-
 __all__ = [
     "ToolCallData",
     "ToolResultData",
-    "ToolRuntime",
-    "ToolService",
     "ToolsService",
 ]

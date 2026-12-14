@@ -41,11 +41,6 @@ class AssistantStreamAttempt:
         self._terminal = False
 
     @property
-    def attemptId(self) -> str:
-        """CamelCase alias matching the frame field name."""
-        return self.attempt_id
-
-    @property
     def ended(self) -> bool:
         """Whether this started attempt has emitted its terminal frame."""
         return self._terminal
@@ -134,8 +129,6 @@ class AssistantStreamAttempt:
         """Safe visible prefix when cancellation interrupts the attempt."""
         return self._assembler.interrupted_blocks()
 
-    interruptedBlocks = interrupted_blocks
-
     @property
     def usage(self) -> TokenUsage | None:
         """Latest adapter-reported usage in the stream."""
@@ -149,11 +142,6 @@ class AssistantStreamAttempt:
     @property
     def replay_state(self) -> ReplayEnvelope | None:
         """Replay state carried by the terminal finish record."""
-        return self._assembler.replay_state
-
-    @property
-    def replayState(self) -> ReplayEnvelope | None:
-        """CamelCase alias for ``replay_state``."""
         return self._assembler.replay_state
 
 

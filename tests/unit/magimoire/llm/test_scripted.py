@@ -50,6 +50,17 @@ async def test_scripted_adapter_streams_turns_in_order() -> None:
 
 
 @pytest.mark.asyncio
+async def test_scripted_adapter_title_purpose_does_not_consume_turn() -> None:
+    """session-title calls stream a generic title without consuming a turn."""
+    adapter = ScriptedLlmAdapter(ScriptSpec("scripted", "script", (TEXT_TURN,)))
+    titled = [chunk async for chunk in adapter.stream({"purpose": "session-title"})]
+    assert titled[-1] == {"type": "finish", "reason": {"kind": "stop"}}
+    # The single scripted turn is still available for the main loop.
+    main = [chunk async for chunk in adapter.stream({})]
+    assert main == [dict(c) for c in TEXT_TURN]
+
+
+@pytest.mark.asyncio
 async def test_scripted_adapter_fails_loud_when_exhausted() -> None:
     adapter = ScriptedLlmAdapter(ScriptSpec("scripted", "script", (TEXT_TURN,)))
     [chunk async for chunk in adapter.stream({})]

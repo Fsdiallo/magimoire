@@ -22,7 +22,6 @@ from animas.profile_yaml import dump_yaml, load_yaml
 
 import magimoire
 from magimoire import (
-    MockLLMProvider,
     check_bundle_entries,
     create_harness,
     derive_messages,
@@ -44,7 +43,7 @@ from magimoire.session.title import SessionTitleService
 from magimoire.shell.bash_local import LocalBashExecutor
 from magimoire.shell.pwsh_local import LocalPwshExecutor
 from magimoire.system_prompt.service import SystemPromptService
-from magimoire.tools.service import ToolService
+from magimoire.tools.service import ToolsService
 from tests.agent_turn_helper import run_agent_turn
 
 
@@ -54,7 +53,7 @@ class _MockProviderComponent:
     inject: ClassVar[list[str]] = ["llm"]
 
     def __init__(self, ctx: Context) -> None:
-        ctx.llm.register_provider("mock", MockLLMProvider())
+
         ctx.llm.register_adapter(["mock"], MockLlmAdapter())
 
 
@@ -111,7 +110,7 @@ def test_bundle_boot_exposes_nine_services_and_owned_components() -> None:
     """
     ctx = create_harness()
     assert isinstance(ctx.system_prompt, SystemPromptService)
-    assert isinstance(ctx.tools, ToolService)
+    assert isinstance(ctx.tools, ToolsService)
     assert isinstance(ctx.llm, LLMService)
     assert isinstance(
         ctx.shell,
@@ -134,7 +133,7 @@ def test_bundle_boot_exposes_nine_services_and_owned_components() -> None:
     assert cache.cache is None
     assert cache.active is False
     assert ctx.sessions.projection_cache is None
-    assert not ctx.llm.providers
+    assert not ctx.llm.list_providers()
     assert ctx.sessionProjections.summary_keys() == frozenset(
         {"title", "workingDirectory", "tokenUsage", "inbox", "modelSelection"}
     )
@@ -471,26 +470,43 @@ async def test_disabling_policy_row_removes_checkpoint_listeners(
     ctx = create_harness(storage_dir=tmp_path)
     ctx.use(_MockProviderComponent)
     await ctx.flush()
-    ctx.llm.set_active_provider("mock")
     flushes: list[str] = []
     ctx.on("session/flush", lambda session: flushes.append(session.session_id))
     session = ctx.sessions.create("k6-policy")
     chunks = [
         chunk
-        async for chunk in ctx.llm.stream(messages=[], session_id=session.session_id)
+        async for chunk in ctx.llm.stream(
+            {
+                "provider": "mock",
+                "model": "mock",
+                "messages": [],
+                "sessionId": session.session_id,
+            }
+        )
     ]
     assert flushes == ["k6-policy"]
-    assert [chunk.text for chunk in chunks] == ["Default mock response"]
+    assert [
+        chunk.get("text") for chunk in chunks if chunk.get("type") == "text-delta"
+    ] == ["Default mock response"]
     loader = ctx.get("loader", None, strict=False)
     await loader.disable("session-checkpoint-policy")
     await ctx.flush()
     flushes.clear()
     chunks = [
         chunk
-        async for chunk in ctx.llm.stream(messages=[], session_id=session.session_id)
+        async for chunk in ctx.llm.stream(
+            {
+                "provider": "mock",
+                "model": "mock",
+                "messages": [],
+                "sessionId": session.session_id,
+            }
+        )
     ]
     assert flushes == []
-    assert [chunk.text for chunk in chunks] == ["Default mock response"]
+    assert [
+        chunk.get("text") for chunk in chunks if chunk.get("type") == "text-delta"
+    ] == ["Default mock response"]
     check_bundle_entries(ctx)
 
 

@@ -16,7 +16,7 @@ from magimoire.acp.startup import (
     apply_startup,
     parse_acp_args,
 )
-from magimoire.llm.service import MockLlmAdapter, MockLLMProvider
+from magimoire.llm.service import MockLlmAdapter
 from magimoire.sdk.protocol import JsonRpcLineTransport
 
 
@@ -72,7 +72,7 @@ class SimplePrompt:
 async def _server(tmp_path: Path, exits: list[int]) -> tuple[Any, AcpServer]:
     ctx = create_harness(storage_dir=tmp_path)
     await ctx.flush()
-    ctx.llm.register_provider("mock", MockLLMProvider())
+
     ctx.llm.register_adapter(["mock"], MockLlmAdapter())
     transport = JsonRpcLineTransport(asyncio.StreamReader(), _Writer())  # type: ignore[arg-type]
     server = AcpServer(
@@ -191,7 +191,7 @@ async def test_mounted_apply_help_and_eof(tmp_path: Path) -> None:
 
     ctx = create_harness(storage_dir=tmp_path)
     await ctx.flush()
-    ctx.llm.register_provider("mock", MockLLMProvider())
+
     ctx.llm.register_adapter(["mock"], MockLlmAdapter())
 
     with pytest.raises(SystemExit):

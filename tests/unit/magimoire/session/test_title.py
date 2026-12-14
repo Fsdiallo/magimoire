@@ -8,9 +8,11 @@ from typing import Any, ClassVar
 import pytest
 from animas import Context, EventMode
 
-from magimoire import MockLLMProvider, create_harness
+from magimoire import create_harness
 from magimoire.agent.cancellation import AbortError, AbortSignal
-from magimoire.llm.service import LLMService
+from magimoire.llm.call_config import mark_agent_loop_request
+from magimoire.llm.service import LLMService, MockLlmAdapter
+from magimoire.llm.values import deep_freeze
 from magimoire.session.events import EventType, SessionEvent
 from magimoire.session.projection_registry import SessionProjectionRegistry
 from magimoire.session.service import SessionService
@@ -1487,7 +1489,18 @@ class _MockProviderComponent:
     inject: ClassVar[list[str]] = ["llm"]
 
     def __init__(self, ctx: Context) -> None:
-        ctx.llm.register_provider("mock", MockLLMProvider())
+        ctx.llm.register_adapter(["mock"], MockLlmAdapter())
+
+
+def _marked_options(options: dict[str, Any]) -> Any:
+    """Mark options as an agent-loop request (parity stream shape)."""
+    return mark_agent_loop_request(deep_freeze(options))
+
+
+def _open_boundary(ctx: Any, session: Session) -> None:
+    """Open a turn/step boundary so marked requests may start title work."""
+    ctx.sessions.log_event(session, EventType.TURN_START, {"turn": 1})
+    ctx.sessions.log_event(session, EventType.STEP_START, {"turn": 1, "step": 1})
 
 
 async def _stream_harness(tmp_path: Path) -> Any:
@@ -1499,7 +1512,6 @@ async def _stream_harness(tmp_path: Path) -> Any:
     # is covered by the kernel K5 tests.
     loader = ctx.get("loader", None, strict=False)
     await loader.disable("session-title-first-prompt")
-    ctx.llm.set_active_provider("mock")
     return ctx
 
 
@@ -1513,9 +1525,18 @@ async def test_llm_stream_starts_pending(tmp_path: Path) -> None:
     _user(session, ctx.sessions, "Explain quantum computing simply")
     await _pump()
     assert provider.requests == []
+    ctx.sessions.log_event(session, EventType.TURN_START, {"turn": 1})
+    ctx.sessions.log_event(session, EventType.STEP_START, {"turn": 1, "step": 1})
     chunks = []
     async for chunk in ctx.llm.stream(
-        messages=[], model="mock/model-x", session_id=session.session_id
+        _marked_options(
+            {
+                "provider": "mock",
+                "model": "model-x",
+                "messages": [],
+                "sessionId": session.session_id,
+            }
+        )
     ):
         chunks.append(chunk)
     assert chunks
@@ -1534,8 +1555,16 @@ async def test_llm_stream_route_mismatch_does_not_start(tmp_path: Path) -> None:
     _header(session, ctx.sessions, provider="mock", model="model-x")
     _user(session, ctx.sessions, "Explain quantum computing simply")
     await _pump()
+    _open_boundary(ctx, session)
     async for _ in ctx.llm.stream(
-        messages=[], model="mock/other-model", session_id=session.session_id
+        _marked_options(
+            {
+                "provider": "mock",
+                "model": "other-model",
+                "messages": [],
+                "sessionId": session.session_id,
+            }
+        )
     ):
         pass
     await title_service.drain()
@@ -1551,7 +1580,12 @@ async def test_llm_stream_without_model_does_not_start(tmp_path: Path) -> None:
     _header(session, ctx.sessions, provider="mock", model="model-x")
     _user(session, ctx.sessions, "Explain quantum computing simply")
     await _pump()
-    async for _ in ctx.llm.stream(messages=[], session_id=session.session_id):
+    _open_boundary(ctx, session)
+    async for _ in ctx.llm.stream(
+        _marked_options(
+            {"provider": "mock", "messages": [], "sessionId": session.session_id}
+        )
+    ):
         pass
     await title_service.drain()
     assert provider.requests == []
@@ -1568,7 +1602,14 @@ async def test_llm_stream_unknown_session_passes_through(tmp_path: Path) -> None
     await _pump()
     chunks = []
     async for chunk in ctx.llm.stream(
-        messages=[], model="mock/model-x", session_id="unknown-session"
+        _marked_options(
+            {
+                "provider": "mock",
+                "model": "model-x",
+                "messages": [],
+                "sessionId": "unknown-session",
+            }
+        )
     ):
         chunks.append(chunk)
     assert chunks
@@ -1600,15 +1641,62 @@ async def test_llm_stream_listener_ignores_after_dispose() -> None:
     holder["title"] = title
     ctx.on("llm/stream", dispose_first, mode=EventMode.WATERFALL, prepend=True)
     llm = LLMService(ctx)
-    llm.register_provider("mock", MockLLMProvider())
+    llm.register_adapter(["mock"], MockLlmAdapter())
     session = service.create("s1")
     chunks = []
     async for chunk in llm.stream(
-        messages=[], model="mock/model-x", session_id=session.session_id
+        {
+            "provider": "mock",
+            "model": "model-x",
+            "messages": [],
+            "sessionId": session.session_id,
+        }
     ):
         chunks.append(chunk)
     assert chunks
     assert title.get(session) is None
+
+
+async def test_llm_stream_marked_without_agents_starts_pending() -> None:
+    """Marked requests start pending work when no agents service is mounted.
+
+    With no ``agents`` slot there is no turn-boundary gate to consult, so a
+    route-matching marked request starts the pending title work directly.
+    """
+    ctx = Context()
+    SessionProjectionRegistry(ctx)
+    service = SessionService(ctx)
+    title = SessionTitleService(
+        ctx,
+        {
+            "fallback_max_words": 5,
+            "fallback_max_bytes": 40,
+            "max_title_bytes": 80,
+        },
+    )
+    provider = _FakeProvider()
+    title.register(provider)
+    llm = LLMService(ctx)
+    llm.register_adapter(["mock"], MockLlmAdapter())
+    session = service.create("s1")
+    _header(session, service, provider="mock", model="model-x")
+    _user(session, service, "Explain quantum computing simply")
+    await _pump()
+    chunks = []
+    async for chunk in llm.stream(
+        _marked_options(
+            {
+                "provider": "mock",
+                "model": "model-x",
+                "messages": [],
+                "sessionId": session.session_id,
+            }
+        )
+    ):
+        chunks.append(chunk)
+    assert chunks
+    await title.drain()
+    assert len(provider.requests) == 1
 
 
 def test_route_from_header_variants() -> None:

@@ -4,11 +4,12 @@ from __future__ import annotations
 
 import math
 from collections.abc import Mapping, Sequence
+from dataclasses import dataclass
 from typing import Any, Literal, TypedDict
 
 from magimoire.agent.cancellation import MAX_TIMER_DELAY_MS
 from magimoire.llm.error import EMPTY_RESPONSE_CODE
-from magimoire.llm.values import deep_freeze, is_safe_integer
+from magimoire.llm.values import is_safe_integer
 
 DEFAULT_MAX_RETRIES = 5
 DEFAULT_INITIAL_DELAY_MS = 500
@@ -51,7 +52,36 @@ class AlwaysRetryPolicyConfig(TypedDict, total=False):
     backoff: BackoffConfig
 
 
-ResolvedRetryPolicy = dict[str, Any]
+@dataclass(frozen=True)
+class RetryPolicy:
+    """One resolved provider retry policy (typed form of the wire dict).
+
+    ``max_retries`` and ``retryable_codes`` are set only in ``normal`` mode;
+    ``always`` mode retries every failure. Serialize with :meth:`to_wire`
+    at event/host edges — the wire shape is the historical flattened dict
+    (backoff fields at top level, not nested).
+    """
+
+    mode: Literal["normal", "always"]
+    max_retries: int | None
+    retryable_codes: tuple[str, ...] | None
+    initial_delay_ms: float
+    max_delay_ms: float
+    jitter_ratio: float
+
+    def to_wire(self) -> dict[str, Any]:
+        """Return the flattened wire dict for this policy."""
+        wire: dict[str, Any] = {"mode": self.mode}
+        if self.mode == "normal":
+            wire["maxRetries"] = self.max_retries
+            wire["retryableCodes"] = list(self.retryable_codes or ())
+        wire["initialDelayMs"] = self.initial_delay_ms
+        wire["maxDelayMs"] = self.max_delay_ms
+        wire["jitterRatio"] = self.jitter_ratio
+        return wire
+
+
+ResolvedRetryPolicy = RetryPolicy
 
 RetryPolicyConfig = (
     NormalRetryPolicyConfig | AlwaysRetryPolicyConfig | Mapping[str, Any]
@@ -74,7 +104,7 @@ def _is_finite_number(value: Any) -> bool:
     )
 
 
-def _resolve_backoff(config: Any, path: str) -> dict[str, Any]:
+def _resolve_backoff(config: Any, path: str) -> tuple[float, float, float]:
     if config is not None:
         if not isinstance(config, Mapping):
             raise ValueError(f"{path} must be a mapping")
@@ -121,26 +151,27 @@ def _resolve_backoff(config: Any, path: str) -> dict[str, Any]:
     if not _is_finite_number(jitter_ratio) or jitter_ratio < 0 or jitter_ratio > 1:
         raise ValueError(f"{path}.jitterRatio must be between 0 and 1")
 
-    return {
-        "initialDelayMs": initial_delay,
-        "maxDelayMs": max_delay,
-        "jitterRatio": jitter_ratio,
-    }
+    return (initial_delay, max_delay, jitter_ratio)
 
 
 def resolve_retry_policy(
-    config: RetryPolicyConfig | None = None,
+    config: RetryPolicyConfig | RetryPolicy | None = None,
     path: str = "retryPolicy",
-) -> dict[str, Any]:
+) -> RetryPolicy:
     """Validate, default, and freeze a provider-owned retry policy."""
+    if isinstance(config, RetryPolicy):
+        return config
     if config is None:
-        return deep_freeze(
-            {
-                "mode": "normal",
-                "maxRetries": DEFAULT_MAX_RETRIES,
-                "retryableCodes": list(DEFAULT_RETRYABLE_CODES),
-                **_resolve_backoff(None, f"{path}.backoff"),
-            }
+        initial_delay, max_delay, jitter_ratio = _resolve_backoff(
+            None, f"{path}.backoff"
+        )
+        return RetryPolicy(
+            mode="normal",
+            max_retries=DEFAULT_MAX_RETRIES,
+            retryable_codes=DEFAULT_RETRYABLE_CODES,
+            initial_delay_ms=initial_delay,
+            max_delay_ms=max_delay,
+            jitter_ratio=jitter_ratio,
         )
     if not isinstance(config, Mapping):
         raise TypeError(f"{path} must be a mapping")
@@ -171,25 +202,30 @@ def resolve_retry_policy(
             )
         if len(set(retryable_codes)) != len(retryable_codes):
             raise ValueError(f"{path}.retryableCodes must not contain duplicates")
-        return deep_freeze(
-            {
-                "mode": "normal",
-                "maxRetries": max_retries,
-                "retryableCodes": retryable_codes,
-                **_resolve_backoff(config.get("backoff"), f"{path}.backoff"),
-            }
+        initial_delay, max_delay, jitter_ratio = _resolve_backoff(
+            config.get("backoff"), f"{path}.backoff"
+        )
+        return RetryPolicy(
+            mode="normal",
+            max_retries=max_retries,
+            retryable_codes=tuple(retryable_codes),
+            initial_delay_ms=initial_delay,
+            max_delay_ms=max_delay,
+            jitter_ratio=jitter_ratio,
         )
 
     if mode == "always":
         _validate_keys(config, _ALWAYS_POLICY_KEYS, path)
-        return deep_freeze(
-            {
-                "mode": "always",
-                **_resolve_backoff(config.get("backoff"), f"{path}.backoff"),
-            }
+        initial_delay, max_delay, jitter_ratio = _resolve_backoff(
+            config.get("backoff"), f"{path}.backoff"
+        )
+        return RetryPolicy(
+            mode="always",
+            max_retries=None,
+            retryable_codes=None,
+            initial_delay_ms=initial_delay,
+            max_delay_ms=max_delay,
+            jitter_ratio=jitter_ratio,
         )
 
     raise ValueError(f'{path}.mode must be "normal" or "always"')
-
-
-resolveRetryPolicy = resolve_retry_policy

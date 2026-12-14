@@ -51,7 +51,7 @@ def test_single_tool_surface_and_one_executor() -> None:
     rows = _base_rows()
     tools_rows = [r for r in rows if r.get("id") == "tools"]
     assert len(tools_rows) == 1
-    assert tools_rows[0]["name"] == "magimoire.tools.service:ToolService"
+    assert tools_rows[0]["name"] == "magimoire.tools.service:ToolsService"
 
     executor_rows = [r for r in rows if "executor" in str(r.get("id", ""))]
     assert [r.get("name") for r in executor_rows] == [

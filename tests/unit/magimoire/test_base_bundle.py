@@ -39,7 +39,7 @@ from magimoire.shell_env.service import ShellEnvRegistry
 from magimoire.subprocess.local import LocalSubprocessRuntime
 from magimoire.system_prompt.service import SystemPromptService
 from magimoire.tools.native_executor import NativeToolExecutor
-from magimoire.tools.service import ToolService
+from magimoire.tools.service import ToolsService
 
 EXPECTED_ROWS = [
     {
@@ -110,7 +110,7 @@ EXPECTED_ROWS = [
     },
     {
         "id": "tools",
-        "name": "magimoire.tools.service:ToolService",
+        "name": "magimoire.tools.service:ToolsService",
         "config": {},
     },
     {
@@ -554,7 +554,7 @@ def test_bundle_slots_are_row_services() -> None:
     """Verifies the base bundle slots resolve to the row services."""
     ctx = create_harness()
     assert isinstance(ctx.system_prompt, SystemPromptService)
-    assert isinstance(ctx.tools, ToolService)
+    assert isinstance(ctx.tools, ToolsService)
     assert isinstance(ctx.tools.select_executor(), NativeToolExecutor)
     assert isinstance(ctx.llm, LLMService)
     assert isinstance(ctx.fs, LocalFileSystem)
@@ -589,7 +589,7 @@ def test_bundle_slots_are_row_services() -> None:
     assert cache.cache is None
     assert cache.active is False
     assert ctx.sessions.projection_cache is None
-    assert not ctx.llm.providers
+    assert not ctx.llm.list_providers()
     assert ctx.sessionProjections.summary_keys() == frozenset(
         {"title", "workingDirectory", "tokenUsage", "inbox", "modelSelection"}
     )
@@ -633,7 +633,7 @@ async def test_bundle_slots_settle_on_flush_inside_running_loop() -> None:
     assert ctx.has("agentLoop")
     assert ctx.has("components")
     assert isinstance(ctx.components, ComponentService)
-    assert isinstance(ctx.tools, ToolService)
+    assert isinstance(ctx.tools, ToolsService)
     assert isinstance(ctx.llm, LLMService)
     assert isinstance(ctx.sessions, SessionService)
     assert isinstance(ctx.sessionProjections, SessionProjectionRegistry)
@@ -929,7 +929,7 @@ def test_swapped_agent_loop_dependencies_resolve_via_injection(
         },
         {
             "id": "tools",
-            "name": "magimoire.tools.service:ToolService",
+            "name": "magimoire.tools.service:ToolsService",
             "config": {},
         },
         {

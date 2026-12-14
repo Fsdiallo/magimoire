@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+from dataclasses import FrozenInstanceError
 from typing import Any
 
 import pytest
@@ -10,12 +11,11 @@ from magimoire.llm.retry_policy import (
     MAX_TIMER_DELAY_MS,
     resolve_retry_policy,
 )
-from magimoire.llm.values import is_frozen
 
 
 def test_resolve_retry_policy_defaults_normal_and_always() -> None:
-    policy = resolve_retry_policy(None, "provider.retryPolicy")
-    assert policy == {
+    policy = resolve_retry_policy(None, "provider.retry_policy")
+    assert policy.to_wire() == {
         "mode": "normal",
         "maxRetries": 5,
         "retryableCodes": [
@@ -29,8 +29,15 @@ def test_resolve_retry_policy_defaults_normal_and_always() -> None:
         "maxDelayMs": 10_000,
         "jitterRatio": 0.1,
     }
-    assert is_frozen(policy)
-    assert is_frozen(policy["retryableCodes"])
+    assert policy.retryable_codes == (
+        "EMPTY_RESPONSE",
+        "RATE_LIMIT",
+        "SERVER",
+        "TIMEOUT",
+        "TRANSPORT",
+    )
+    with pytest.raises(FrozenInstanceError):
+        policy.mode = "always"  # type: ignore[misc]
 
     codes = ["BUSY"]
     custom = resolve_retry_policy(
@@ -40,10 +47,10 @@ def test_resolve_retry_policy_defaults_normal_and_always() -> None:
             "retryableCodes": codes,
             "backoff": {"initialDelayMs": 25, "maxDelayMs": 100, "jitterRatio": 0},
         },
-        "provider.retryPolicy",
+        "provider.retry_policy",
     )
     codes.append("LATE")
-    assert custom == {
+    assert custom.to_wire() == {
         "mode": "normal",
         "maxRetries": 4,
         "retryableCodes": ["BUSY"],
@@ -52,7 +59,9 @@ def test_resolve_retry_policy_defaults_normal_and_always() -> None:
         "jitterRatio": 0,
     }
 
-    assert resolve_retry_policy({"mode": "always"}, "provider.retryPolicy") == {
+    assert resolve_retry_policy(
+        {"mode": "always"}, "provider.retry_policy"
+    ).to_wire() == {
         "mode": "always",
         "initialDelayMs": 500,
         "maxDelayMs": 10_000,
@@ -62,8 +71,8 @@ def test_resolve_retry_policy_defaults_normal_and_always() -> None:
     # Normal-only fields retained when switching to always mode are ignored.
     assert resolve_retry_policy(
         {"mode": "always", "maxRetries": 5, "retryableCodes": ["SERVER"]},
-        "provider.retryPolicy",
-    ) == {
+        "provider.retry_policy",
+    ).to_wire() == {
         "mode": "always",
         "initialDelayMs": 500,
         "maxDelayMs": 10_000,
@@ -110,4 +119,4 @@ def test_resolve_retry_policy_defaults_normal_and_always() -> None:
 )
 def test_resolve_retry_policy_rejects_invalid_inputs(config: Any, pattern: str) -> None:
     with pytest.raises((TypeError, ValueError), match=pattern):
-        resolve_retry_policy(config, "provider.retryPolicy")
+        resolve_retry_policy(config, "provider.retry_policy")

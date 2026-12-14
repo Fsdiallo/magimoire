@@ -15,7 +15,11 @@ from typing import Any, Literal, NewType, TypedDict, cast
 from animas import Context, EventMode
 
 from magimoire.agent.cancellation import AbortSignal
-from magimoire.llm.retry_policy import ResolvedRetryPolicy
+from magimoire.llm.retry_policy import (
+    ResolvedRetryPolicy,
+    RetryPolicy,
+    resolve_retry_policy,
+)
 from magimoire.session.events import SessionEvent
 from magimoire.session.projection_registry import (
     ProjectionDefinition,
@@ -33,9 +37,6 @@ RetryId = NewType("RetryId", str)
 def retry_id(value: str) -> RetryId:
     """Wrap a retry chain identifier string in the ``RetryId`` brand."""
     return RetryId(value)
-
-
-retryId = retry_id
 
 
 class _NormalRetryEventData(TypedDict):
@@ -98,9 +99,6 @@ def validate_config(config: Any) -> None:
         raise ValueError(f'llm-retry: unknown key "{key}"')
 
 
-validateConfig = validate_config
-
-
 def local_delay(
     config: ResolvedRetryPolicy,
     retry: int,
@@ -109,63 +107,54 @@ def local_delay(
     """Compute bounded exponential backoff with symmetric jitter."""
     exponent = min(retry - 1, 1024)
     raw = (
-        float(config["initialDelayMs"]) * math.ldexp(1.0, exponent)
+        float(config.initial_delay_ms) * math.ldexp(1.0, exponent)
         if exponent < 1024
         else math.inf
     )
-    exponential = min(raw, float(config["maxDelayMs"]))
-    jitter_ratio = float(config["jitterRatio"])
+    exponential = min(raw, float(config.max_delay_ms))
+    jitter_ratio = float(config.jitter_ratio)
     jitter = 1.0 - jitter_ratio + 2.0 * jitter_ratio * float(random_fn())
-    delay = min(exponential * jitter, float(config["maxDelayMs"]))
+    delay = min(exponential * jitter, float(config.max_delay_ms))
     if (
         jitter_ratio == 0.0
-        and isinstance(config["initialDelayMs"], int)
-        and isinstance(config["maxDelayMs"], int)
+        and isinstance(config.initial_delay_ms, int)
+        and isinstance(config.max_delay_ms, int)
         and delay.is_integer()
     ):
         return int(delay)
     return delay
 
 
-localDelay = local_delay
-
-
 def retry_policy_key(policy: ResolvedRetryPolicy) -> str:
     """Build the canonical policy key string identifying a retry configuration."""
-    if policy["mode"] == "always":
+    if policy.mode == "always":
         return json.dumps(
             [
-                policy["mode"],
-                policy["initialDelayMs"],
-                policy["maxDelayMs"],
-                policy["jitterRatio"],
+                policy.mode,
+                policy.initial_delay_ms,
+                policy.max_delay_ms,
+                policy.jitter_ratio,
             ],
             separators=(",", ":"),
             ensure_ascii=False,
         )
     return json.dumps(
         [
-            policy["mode"],
-            policy["maxRetries"],
-            sorted(policy["retryableCodes"]),
-            policy["initialDelayMs"],
-            policy["maxDelayMs"],
-            policy["jitterRatio"],
+            policy.mode,
+            policy.max_retries,
+            sorted(policy.retryable_codes or ()),
+            policy.initial_delay_ms,
+            policy.max_delay_ms,
+            policy.jitter_ratio,
         ],
         separators=(",", ":"),
         ensure_ascii=False,
     )
 
 
-retryPolicyKey = retry_policy_key
-
-
 def retry_state_key(provider: str, policy_key: str) -> str:
     """Build the per-provider retry chain key stored in ``llmRetry`` projection."""
     return json.dumps([provider, policy_key], separators=(",", ":"), ensure_ascii=False)
-
-
-retryStateKey = retry_state_key
 
 
 def _validate_llm_retry_state(value: Any) -> dict[str, dict[str, Any]]:
@@ -237,7 +226,6 @@ llm_retry_projection: ProjectionDefinition[dict[str, dict[str, Any]]] = (
         state_version=1,
     )
 )
-llmRetryProjection = llm_retry_projection
 
 
 async def _cancellable_delay(
@@ -376,16 +364,16 @@ async def apply(
         signal: AbortSignal | None,
     ) -> RequestErrorAction:
         failure_snapshot = copy.deepcopy(failure)
-        if policy["mode"] == "normal":
+        if policy.mode == "normal":
             event_data: dict[str, Any] = {
                 "retryId": rid,
                 "turn": turn,
                 "step": step,
                 "provider": provider,
-                "mode": policy["mode"],
+                "mode": policy.mode,
                 "policyKey": policy_key,
                 "retry": retry_num,
-                "maxRetries": policy["maxRetries"],
+                "maxRetries": policy.max_retries,
                 "delayMs": delay_ms,
                 "failure": failure_snapshot,
             }
@@ -395,7 +383,7 @@ async def apply(
                 "turn": turn,
                 "step": step,
                 "provider": provider,
-                "mode": policy["mode"],
+                "mode": policy.mode,
                 "policyKey": policy_key,
                 "retry": retry_num,
                 "delayMs": delay_ms,
@@ -414,9 +402,14 @@ async def apply(
         payload: Mapping[str, Any],
         next_fn: Callable[[], Awaitable[Any]],
     ) -> RequestErrorAction:
-        policy: ResolvedRetryPolicy | None = payload.get("retryPolicy")
-        if policy is None:
+        raw_policy = payload.get("retryPolicy")
+        if raw_policy is None:
             return cast(RequestErrorAction, await next_fn())
+        policy: ResolvedRetryPolicy = (
+            raw_policy
+            if isinstance(raw_policy, RetryPolicy)
+            else resolve_retry_policy(raw_policy)
+        )
 
         handle = await projection_ready
         signal: AbortSignal | None = payload.get("signal")
@@ -425,7 +418,7 @@ async def apply(
 
         provider: str = payload["provider"]
         failure: dict[str, Any] = payload["failure"]
-        if policy["mode"] == "always":
+        if policy.mode == "always":
             outcome_kind, outcome_val = await _settle_downstream(next_fn)
             if _stopped(signal):
                 return None
@@ -440,7 +433,7 @@ async def apply(
                 isinstance(outcome_val, Mapping) and outcome_val.get("kind") == "retry"
             ):
                 return dict(outcome_val)
-        elif failure.get("code") not in policy["retryableCodes"]:
+        elif failure.get("code") not in (policy.retryable_codes or ()):
             return cast(RequestErrorAction, await next_fn())
 
         session = _extract_session(payload)
@@ -448,7 +441,11 @@ async def apply(
         retry_state = handle.state_of(session)
         previous = retry_state.get(retry_state_key(provider, policy_key))
         previous_retry = previous["retry"] if previous is not None else 0
-        if policy["mode"] == "normal" and previous_retry >= policy["maxRetries"]:
+        if (
+            policy.mode == "normal"
+            and policy.max_retries is not None
+            and previous_retry >= policy.max_retries
+        ):
             return cast(RequestErrorAction, await next_fn())
 
         retry_num = previous_retry + 1
@@ -464,8 +461,8 @@ async def apply(
             and math.isfinite(float(retry_after))
             and retry_after > 0
         ):
-            if retry_after > policy["maxDelayMs"]:
-                if policy["mode"] == "normal":
+            if retry_after > policy.max_delay_ms:
+                if policy.mode == "normal":
                     return cast(RequestErrorAction, await next_fn())
                 delay_ms = local_delay(policy, retry_num, random_fn)
             else:

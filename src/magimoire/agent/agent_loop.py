@@ -644,8 +644,6 @@ class AgentLoop(Service):
                 signal=signal,
             )
 
-    createAgent = create_agent
-
     async def resume(
         self, owner_ctx: Context, options: ResumeAgentOptions
     ) -> AgentHandle:

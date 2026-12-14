@@ -95,7 +95,7 @@ class _SpillStore:
     def __init__(self) -> None:
         self.saved: list[dict[str, Any]] = []
 
-    async def saveText(self, value: dict[str, Any]) -> dict[str, Any]:
+    async def save_text(self, value: dict[str, Any]) -> dict[str, Any]:
         self.saved.append(value)
         return {
             "locator": "spill://workflow/result",
@@ -207,7 +207,7 @@ async def test_real_spill_seam_stores_full_payload(tmp_path: Path) -> None:
 @pytest.mark.asyncio
 async def test_spill_ref_validation_and_modes() -> None:
     class _BadStore:
-        async def saveText(self, _value: dict[str, Any]) -> Any:
+        async def save_text(self, _value: dict[str, Any]) -> Any:
             return {"locator": "", "bytes": "bad"}
 
     class _BadCtx:
@@ -222,7 +222,7 @@ async def test_spill_ref_validation_and_modes() -> None:
     assert bad.spill is None
 
     class _NoneStore:
-        async def saveText(self, _value: dict[str, Any]) -> Any:
+        async def save_text(self, _value: dict[str, Any]) -> Any:
             return None
 
     none_ctx = type("NoneCtx", (), {"get": lambda self, *_a, **_k: _NoneStore()})()

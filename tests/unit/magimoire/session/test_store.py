@@ -1906,8 +1906,8 @@ def test_session_append_rules() -> None:
         session.append("turn/start", {"turn": 1, "bad": {1, 2}})
     with pytest.raises(ValueError, match="unknown session event type"):
         session.append("session/compaction", {})
-    assert Session.eventAt is Session.event_at
-    assert Session.snapshotEvents is Session.snapshot_events
+    assert Session.event_at is Session.event_at
+    assert Session.snapshot_events is Session.snapshot_events
     assert not hasattr(Session, "ownEvents")
 
 
@@ -3166,14 +3166,14 @@ def test_session_event_at_and_snapshot_events() -> None:
     )
     assert session.event_at(0) is e0
     assert session.event_at(1) is e1
-    assert session.eventAt(0) is e0
+    assert session.event_at(0) is e0
     assert session.event_at(-1) is None
     assert session.event_at(2) is None
     assert session.event_at(True) is None
 
     snap = session.snapshot_events()
     assert snap == [e0, e1]
-    assert session.snapshotEvents(1) == [e1]
+    assert session.snapshot_events(1) == [e1]
     assert session.snapshot_events(0, 1) == [e0]
     snap.pop()
     assert len(session.events) == 2

@@ -294,10 +294,6 @@ def truncate_without_splitting_surrogate_pair(text: str, max_chars: int) -> str:
     return capped
 
 
-describeOmitted = describe_omitted
-formatRetentionNotice = format_retention_notice
-truncateWithoutSplittingSurrogatePair = truncate_without_splitting_surrogate_pair
-
 __all__ = [
     "ItemRetainer",
     "ItemRetentionStrategy",
@@ -309,12 +305,9 @@ __all__ = [
     "RetentionUnit",
     "TextRetainer",
     "TextRetentionStrategy",
-    "describeOmitted",
     "describe_omitted",
-    "formatRetentionNotice",
     "format_retention_notice",
     "trim_leading_continuation_utf8",
     "trim_trailing_partial_utf8",
-    "truncateWithoutSplittingSurrogatePair",
     "truncate_without_splitting_surrogate_pair",
 ]

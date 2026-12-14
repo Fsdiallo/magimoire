@@ -29,7 +29,3 @@ def user_agent(identity: AppIdentity = APP_IDENTITY) -> str:
 def attribution_headers(identity: AppIdentity = APP_IDENTITY) -> dict[str, str]:
     """Return lowercase HTTP headers identifying the harness."""
     return {"user-agent": user_agent(identity)}
-
-
-userAgent = user_agent
-attributionHeaders = attribution_headers

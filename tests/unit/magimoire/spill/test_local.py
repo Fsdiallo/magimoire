@@ -9,7 +9,7 @@ import pytest
 from animas import Context
 
 from magimoire.spill.local import LocalSpillStore
-from magimoire.spill.store import sessionDir
+from magimoire.spill.store import session_dir
 
 
 def _request() -> dict[str, object]:
@@ -35,8 +35,8 @@ async def test_local_spill_store_registers_and_saves(tmp_path: Path) -> None:
 
     store = ctx.get("spillStore", None, strict=False)
     assert isinstance(store, LocalSpillStore)
-    ref = await store.saveText(_request())  # type: ignore[union-attr]
-    assert str(Path(ref["locator"]).parent) == sessionDir(str(tmp_path), "sess-1")
+    ref = await store.save_text(_request())  # type: ignore[union-attr]
+    assert str(Path(ref["locator"]).parent) == session_dir(str(tmp_path), "sess-1")
     assert Path(ref["locator"]).read_text(encoding="utf-8") == "the full body"
     assert ref["bytes"] == len(b"the full body")
     assert (
@@ -59,21 +59,21 @@ async def test_local_spill_store_resolves_relative_root(tmp_path: Path) -> None:
 
 @pytest.mark.asyncio
 async def test_local_spill_store_falls_back_to_private_root() -> None:
-    """With no root configured, LocalSpillStore uses privateRoot()."""
+    """With no root configured, LocalSpillStore uses private_root()."""
     ctx = Context()
     ctx.use(LocalSpillStore, {"cleanupPeriodDays": 0})
     await ctx.flush()
 
     store = ctx.get("spillStore", None, strict=False)
     assert isinstance(store, LocalSpillStore)
-    from magimoire.spill.store import privateRoot
+    from magimoire.spill.store import private_root
 
-    assert store.root == privateRoot()  # type: ignore[union-attr]
+    assert store.root == private_root()  # type: ignore[union-attr]
 
 
 @pytest.mark.asyncio
 async def test_local_spill_store_rejects_unwritable_root(tmp_path: Path) -> None:
-    """saveText fails when the root is a file (not a directory)."""
+    """save_text fails when the root is a file (not a directory)."""
     ctx = Context()
 
     # A file (not a dir) as the root makes mkdir under it fail.
@@ -86,7 +86,7 @@ async def test_local_spill_store_rejects_unwritable_root(tmp_path: Path) -> None
     store = ctx.get("spillStore", None, strict=False)
     assert isinstance(store, LocalSpillStore)
     with pytest.raises(OSError):
-        await store.saveText(_request())  # type: ignore[union-attr]
+        await store.save_text(_request())  # type: ignore[union-attr]
 
 
 @pytest.mark.asyncio

@@ -15,7 +15,7 @@ import pytest
 from animas import Context
 
 from magimoire import check_bundle_entries, create_harness
-from magimoire.llm.service import MockLlmAdapter, MockLLMProvider
+from magimoire.llm.service import MockLlmAdapter
 from magimoire.subagent.manager import SubagentManager
 from magimoire.subagent.types import SubagentSpec, SubagentState
 from magimoire.tools.schema import define_tool
@@ -27,9 +27,8 @@ async def test_subagent_turn_on_bundle_child_persists(tmp_path: Path) -> None:
     await parent_ctx.flush()
     check_bundle_entries(parent_ctx)
 
-    mock_provider = MockLLMProvider()
-    parent_ctx.llm.register_provider("mock", mock_provider)
-    parent_ctx.llm.set_active_provider("mock")
+    mock_adapter = MockLlmAdapter()
+    parent_ctx.llm.register_adapter(["mock"], mock_adapter)
     parent_ctx.tools.register(
         define_tool(
             name="probe_read", description="", parameters={}, execute=AsyncMock()
@@ -92,9 +91,9 @@ async def test_subagent_turn_on_bundle_child_persists(tmp_path: Path) -> None:
     assert len(captured) == 1
     child_ctx = captured[0]
 
-    # Providers copied through the public seams; active provider preserved.
-    assert set(child_ctx.llm.providers) == {"mock"}
-    assert child_ctx.llm.active_provider is mock_provider
+    # Adapter routes copied through the public seam. The child factory
+    # mounts its own mock adapter, so the copy keeps the child's route.
+    assert {p["id"] for p in child_ctx.llm.list_providers()} == {"mock"}
 
     # The allowed set filters copied parent tools, and the delegation triad
     # never reaches a child. Base tools belong to the installed harness release,

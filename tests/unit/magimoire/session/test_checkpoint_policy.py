@@ -17,8 +17,7 @@ from animas import Context
 
 from magimoire import create_harness
 from magimoire.agent.cancellation import AbortSignal
-from magimoire.llm.service import MockLlmAdapter, MockLLMProvider
-from magimoire.llm.types import ModelChunk, ModelResponse
+from magimoire.llm.service import LlmAdapter, MockLlmAdapter
 from magimoire.session.events import EventType, ToolCallData
 from magimoire.tools.schema import define_tool
 from tests.agent_turn_helper import run_agent_turn, stream_agent_turn
@@ -36,36 +35,47 @@ class _MockProviderComponent:
     inject: ClassVar[list[str]] = ["llm"]
 
     def __init__(self, ctx: Context) -> None:
-        ctx.llm.register_provider("mock", MockLLMProvider())
+
         ctx.llm.register_adapter(["mock"], MockLlmAdapter())
 
 
-class RecordingProvider:
-    """Provider that records adapter invocations in call order."""
+class RecordingAdapter(LlmAdapter):
+    """Adapter that records dispatches in call order."""
 
     def __init__(self, order: list[str]) -> None:
         self.order = order
         self.calls = 0
 
-    async def generate(
-        self, messages: list[dict[str, Any]], **kwargs: Any
-    ) -> ModelResponse:
-        return ModelResponse(text="hello")
-
-    async def stream(
-        self, messages: list[dict[str, Any]], **kwargs: Any
-    ) -> AsyncIterator[ModelChunk]:
+    async def stream(self, options: Any) -> AsyncIterator[dict[str, Any]]:
+        del options
         self.calls += 1
         self.order.append("adapter")
-        yield ModelChunk(text="hello")
+        yield {"type": "block-start", "index": 0, "blockType": "text"}
+        yield {"type": "text-delta", "index": 0, "text": "hello"}
+        yield {
+            "type": "block-end",
+            "index": 0,
+            "block": {"type": "text", "text": "hello"},
+        }
+        yield {"type": "finish", "reason": {"kind": "stop"}}
 
 
-def _install_recording_provider(ctx: Any, order: list[str]) -> RecordingProvider:
-    """Register the recording provider as the active provider."""
-    provider = RecordingProvider(order)
-    ctx.llm.register_provider("rec", provider)
-    ctx.llm.set_active_provider("rec")
+def _install_recording_provider(ctx: Any, order: list[str]) -> RecordingAdapter:
+    """Register the recording adapter under the ``rec`` route."""
+    provider = RecordingAdapter(order)
+    ctx.llm.register_adapter(["rec"], provider)
     return provider
+
+
+def _stream_options(session_id: str | None = None) -> dict[str, Any]:
+    options: dict[str, Any] = {"provider": "rec", "model": "mock", "messages": []}
+    if session_id is not None:
+        options["sessionId"] = session_id
+    return options
+
+
+def _texts(chunks: list[Any]) -> list[Any]:
+    return [chunk.get("text") for chunk in chunks if chunk.get("type") == "text-delta"]
 
 
 async def _drain(stream: Any) -> list[Any]:
@@ -98,7 +108,7 @@ async def test_llm_stream_flushes_before_first_chunk(tmp_path: Path) -> None:
 
     pending = asyncio.create_task(
         _drain(
-            ctx.llm.stream(messages=[], session_id=session.session_id),
+            ctx.llm.stream(_stream_options(session.session_id)),
         )
     )
     await asyncio.wait_for(started.wait(), timeout=5)
@@ -108,7 +118,7 @@ async def test_llm_stream_flushes_before_first_chunk(tmp_path: Path) -> None:
     gate.set()
     chunks = await asyncio.wait_for(pending, timeout=5)
     assert order == ["flush:start", "flush:end", "adapter"]
-    assert [chunk.text for chunk in chunks] == ["hello"]
+    assert _texts(chunks) == ["hello"]
 
 
 @pytest.mark.asyncio
@@ -122,11 +132,11 @@ async def test_llm_stream_without_session_id_passes_through(tmp_path: Path) -> N
     flushes: list[str] = []
     ctx.on("session/flush", lambda s: flushes.append(s.session_id))
 
-    chunks = await _drain(ctx.llm.stream(messages=[]))
+    chunks = await _drain(ctx.llm.stream(_stream_options()))
 
     assert flushes == []
     assert provider.calls == 1
-    assert [chunk.text for chunk in chunks] == ["hello"]
+    assert _texts(chunks) == ["hello"]
 
 
 @pytest.mark.asyncio
@@ -140,11 +150,11 @@ async def test_llm_stream_unknown_session_passes_through(tmp_path: Path) -> None
     flushes: list[str] = []
     ctx.on("session/flush", lambda s: flushes.append(s.session_id))
 
-    chunks = await _drain(ctx.llm.stream(messages=[], session_id="detached"))
+    chunks = await _drain(ctx.llm.stream(_stream_options("detached")))
 
     assert flushes == []
     assert provider.calls == 1
-    assert [chunk.text for chunk in chunks] == ["hello"]
+    assert _texts(chunks) == ["hello"]
 
 
 @pytest.mark.asyncio
@@ -163,7 +173,7 @@ async def test_llm_stream_failing_flush_never_dispatches(tmp_path: Path) -> None
     ctx.on("session/flush", failing_flush)
 
     with pytest.raises(RuntimeError, match="disk unavailable"):
-        await _drain(ctx.llm.stream(messages=[], session_id=session.session_id))
+        await _drain(ctx.llm.stream(_stream_options(session.session_id)))
     assert order == []
     assert provider.calls == 0
 
@@ -179,9 +189,11 @@ async def test_llm_stream_log_is_durable_before_first_chunk(tmp_path: Path) -> N
     session = ctx.sessions.create("llm-durable")
     ctx.sessions.log_event(session, EventType.TURN_START, {"turn": 1})
 
-    stream = ctx.llm.stream(messages=[], session_id=session.session_id)
+    stream = ctx.llm.stream(_stream_options(session.session_id))
     first = await stream.__aiter__().__anext__()
-    assert first.text == "hello"
+    while first.get("type") != "text-delta":
+        first = await stream.__aiter__().__anext__()
+    assert first.get("text") == "hello"
     await stream.aclose()
 
     location = ctx.sessions.location(session.session_id)
@@ -499,7 +511,7 @@ async def test_pre_step_failing_flush_never_enters_step(tmp_path: Path) -> None:
         raise RuntimeError("disk unavailable")
 
     ctx.on("session/flush", failing_flush)
-    mock_llm = ctx.llm.get_provider("mock")
+    mock_llm = ctx.llm._adapters["mock"].adapter
 
     result = await run_agent_turn(ctx, "Hello agent", session_id="pre-step-failure")
 
@@ -564,20 +576,20 @@ async def test_policy_dispose_removes_all_wrappers(tmp_path: Path) -> None:
     flushes: list[str] = []
     ctx.on("session/flush", lambda s: flushes.append(s.session_id))
 
-    chunks = await _drain(ctx.llm.stream(messages=[], session_id=session.session_id))
+    chunks = await _drain(ctx.llm.stream(_stream_options(session.session_id)))
     assert flushes == [session.session_id]
     assert provider.calls == 1
-    assert [chunk.text for chunk in chunks] == ["hello"]
+    assert _texts(chunks) == ["hello"]
 
     # Disabling the row unloads the wiring (and is idempotent).
     await ctx.loader.disable("session-checkpoint-policy")
     await ctx.loader.disable("session-checkpoint-policy")
     await ctx.flush()
 
-    chunks = await _drain(ctx.llm.stream(messages=[], session_id=session.session_id))
+    chunks = await _drain(ctx.llm.stream(_stream_options(session.session_id)))
     assert flushes == [session.session_id]
     assert provider.calls == 2
-    assert [chunk.text for chunk in chunks] == ["hello"]
+    assert _texts(chunks) == ["hello"]
 
     decision = await ctx.waterfall(
         "agent/pre-step",

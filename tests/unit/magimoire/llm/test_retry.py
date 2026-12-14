@@ -19,15 +19,10 @@ from magimoire.llm.retry import (
     RetryId,
     apply,
     llm_retry_projection,
-    llmRetryProjection,
     local_delay,
-    localDelay,
     retry_id,
     retry_policy_key,
     retry_state_key,
-    retryId,
-    retryPolicyKey,
-    retryStateKey,
     validate_config,
 )
 from magimoire.llm.retry_policy import resolve_retry_policy
@@ -130,7 +125,7 @@ def test_brand_and_config_validation() -> None:
     rid = retry_id("retry-123")
     assert rid == "retry-123"
     assert RetryId("retry-123") == rid
-    assert retryId("retry-123") == rid
+    assert retry_id("retry-123") == rid
 
     validate_config(None)
     validate_config({})
@@ -150,9 +145,6 @@ def test_brand_and_config_validation() -> None:
 
 def test_key_builders_and_local_delay() -> None:
     """Policy keys, state keys, and backoff delay calculations match contract."""
-    assert localDelay is local_delay
-    assert retryPolicyKey is retry_policy_key
-    assert retryStateKey is retry_state_key
 
     p_normal_a = resolve_retry_policy(
         {
@@ -211,7 +203,6 @@ def test_key_builders_and_local_delay() -> None:
 
 def test_projection_definition_and_schema() -> None:
     """llmRetry projection validates schema, folds idempotently, and resets."""
-    assert llmRetryProjection is llm_retry_projection
     assert llm_retry_projection.key == "llmRetry"
     assert llm_retry_projection.state_version == 1
     assert llm_retry_projection.wire is None
@@ -287,7 +278,7 @@ async def test_apply_requires_session_projections() -> None:
 
 
 async def test_normal_policy_retry_chain_and_exhaustion() -> None:
-    """Normal policy retries transient codes, reuses retryId, and delegates when exhausted."""
+    """Normal policy retries transient codes, reuses retry_id, and delegates when exhausted."""
     ctx, registry, session = _setup_context()
     waits: list[float] = []
 
@@ -352,7 +343,7 @@ async def test_normal_policy_retry_chain_and_exhaustion() -> None:
         assert downstream_calls == 1
         assert [e.type for e in session.events] == []
 
-        # Attempt 1 & Attempt 2 retry and reuse retryId
+        # Attempt 1 & Attempt 2 retry and reuse retry_id
         res1 = await _dispatch_request_error(
             ctx, session=session, provider="mock", retry_policy=policy
         )
@@ -385,7 +376,7 @@ async def test_normal_policy_retry_chain_and_exhaustion() -> None:
         assert res3 == {"kind": "abort", "downstream": "SERVER"}
         assert downstream_calls == 2
 
-        # step/start clears chain so retries start over with fresh retryId
+        # step/start clears chain so retries start over with fresh retry_id
         session.append("step/start", {"turn": 1, "step": 2})
         res4 = await _dispatch_request_error(
             ctx, session=session, step=2, provider="mock", retry_policy=policy

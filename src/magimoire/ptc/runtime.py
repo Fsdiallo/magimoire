@@ -219,10 +219,10 @@ class PtcRuntime:
         if result.error_code != "RESULT_UNSERIALIZABLE" or self.ctx is None:
             return result
         store = self.ctx.get("spillStore", None, strict=False)
-        if store is None or not callable(getattr(store, "saveText", None)):
+        if store is None or not callable(getattr(store, "save_text", None)):
             return result
         content = json.dumps(result.value, ensure_ascii=False)
-        ref = await store.saveText(
+        ref = await store.save_text(
             {
                 "owner": {
                     "sessionId": str(getattr(self.session, "id", "ptc") or "ptc")

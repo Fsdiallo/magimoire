@@ -13,7 +13,7 @@ def test_assembler_text_reasoning_and_tool_calls() -> None:
     assert asm.finish == {"kind": "stop"}
     assert asm.usage is None
     assert asm.replay_state is None
-    assert asm.replayState is None
+    assert asm.replay_state is None
 
     asm.push({"type": "block-start", "index": 0, "blockType": "reasoning"})
     asm.push(
@@ -87,7 +87,7 @@ def test_assembler_text_reasoning_and_tool_calls() -> None:
         "response": {"r": 1},
         "blocks": [{"b": 0}, {"b": 1}, {"b": 2}, {"b": 3}],
     }
-    assert asm.replayState == asm.replay_state
+    assert asm.replay_state == asm.replay_state
 
     msg = asm.message({"provider": "p", "model": "m"})
     assert msg["role"] == "assistant"
@@ -98,7 +98,7 @@ def test_assembler_text_reasoning_and_tool_calls() -> None:
         {"type": "reasoning", "text": "thinking"},
         {"type": "text", "text": "hello world"},
     ]
-    assert asm.interruptedBlocks() == interrupted
+    assert asm.interrupted_blocks() == interrupted
 
 
 def test_assembler_max_tokens_drops_tool_calls_and_aligns_replay_state() -> None:

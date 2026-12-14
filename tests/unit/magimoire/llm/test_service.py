@@ -1,4 +1,4 @@
-"""Unit tests for LLMService, MockLLMProvider, and NoProviderError."""
+"""Unit tests for LLMService and the mock adapter."""
 
 from __future__ import annotations
 
@@ -17,7 +17,7 @@ from magimoire.llm import (
     DirectoryRegistrationHandle,
     LlmAdapter,
     LlmError,
-    LlmRuntime,
+    LLMService,
     PreparedAdapterCall,
     PreparedLlmCall,
     RemoteError,
@@ -27,272 +27,79 @@ from magimoire.llm import (
     deep_freeze,
     resolve_retry_policy,
 )
-from magimoire.llm.service import (
-    LLMService,
-    MockLlmAdapter,
-    MockLLMProvider,
-    NoProviderError,
-)
-from magimoire.llm.types import ModelResponse
+from magimoire.llm.service import MockLlmAdapter
 from magimoire.session.events import ToolCallData
 from tests._mount import mount
 
 
 @pytest.mark.asyncio
-async def test_mock_llm_provider_default_response() -> None:
-    """Verifies MockLLMProvider returns default response when queue is exhausted."""
-    provider = MockLLMProvider()
-    resp = await provider.generate(messages=[{"role": "user", "content": "hi"}])
-    assert resp.text == "Default mock response"
-    assert resp.tool_calls == []
-    assert len(provider.call_history) == 1
-
-
-@pytest.mark.asyncio
-async def test_llm_service_no_provider_raises_error() -> None:
-    """Verifies that calling LLMService with no provider raises NoProviderError."""
-    ctx = Context()
-    service = LLMService(ctx)
-    with pytest.raises(
-        NoProviderError, match="No active LLM provider component registered"
-    ):
-        await service.call(messages=[{"role": "user", "content": "hi"}])
-
-
-@pytest.mark.asyncio
-async def test_llm_service_register_named_provider_and_routing() -> None:
-    """Verifies registering named providers and routing calls via model slugs."""
-    ctx = Context()
-    service = LLMService(ctx)
-
-    p_openrouter = MockLLMProvider()
-    p_openrouter.queue_response(text="from openrouter")
-    disposer = service.register_provider("openrouter", p_openrouter)
-
-    p_secondary = MockLLMProvider()
-    p_secondary.queue_response(text="from secondary")
-    service.register_provider("secondary", p_secondary)
-
-    assert service.get_provider("openrouter") is p_openrouter
-    assert service.get_provider("secondary") is p_secondary
-    assert "openrouter" in service.providers
-
-    # Route by slug prefix
-    res1 = await service.call(
-        messages=[{"role": "user", "content": "test"}],
-        model="openrouter/meta-llama/llama-3-70b",
+async def test_mock_llm_adapter_queue_streams_text_and_tool_calls() -> None:
+    """Queued responses stream as parity chunks; exhausted queue defaults."""
+    adapter = MockLlmAdapter()
+    adapter.queue_response(text="hello")
+    adapter.queue_response(
+        text="",
+        tool_calls=[ToolCallData(call_id="c1", name="tool", arguments={"x": 1})],
     )
-    assert res1.text == "from openrouter"
+    adapter.queue_response()
+    messages = [{"role": "user", "content": "hi"}]
 
-    # Set active provider and call without prefix
-    service.set_active_provider("secondary")
-    assert service.active_provider is p_secondary
+    first = [chunk async for chunk in adapter.stream({"messages": messages})]
+    assert first[0] == {"type": "block-start", "index": 0, "blockType": "text"}
+    assert first[1] == {"type": "text-delta", "index": 0, "text": "hello"}
+    assert first[-1] == {"type": "finish", "reason": {"kind": "stop"}}
 
-    res2 = await service.call(
-        messages=[{"role": "user", "content": "test"}],
-        model="model-beta",
-    )
-    assert res2.text == "from secondary"
+    second = [chunk async for chunk in adapter.stream({"messages": messages})]
+    assert second[0] == {"type": "block-start", "index": 0, "blockType": "tool-call"}
+    assert second[1]["block"] == {
+        "type": "tool-call",
+        "id": "c1",
+        "name": "tool",
+        "arguments": {"x": 1},
+    }
+    assert second[-1] == {"type": "finish", "reason": {"kind": "tool-calls"}}
 
-    # Test unregister via disposer
-    disposer()
-    assert service.get_provider("openrouter") is None
-    # Idempotent disposer call
-    disposer()
+    third = [chunk async for chunk in adapter.stream({"messages": messages})]
+    assert third == [{"type": "finish", "reason": {"kind": "stop"}}]
 
-
-@pytest.mark.asyncio
-async def test_llm_service_waterfall_interception() -> None:
-    """Verifies that llm/call waterfall middleware can intercept and modify LLM output."""
-    ctx = Context()
-    ctx.use(LLMService)
-    await ctx.flush()
-
-    mock_llm = MockLLMProvider()
-    mock_llm.queue_response(text="raw response")
-    ctx.llm.register_provider("mock", mock_llm)
-    ctx.llm.set_active_provider("mock")
-
-    async def rewrite_middleware(messages, tools, system_prompt, next_fn):
-        original_res = await next_fn(messages, tools, system_prompt)
-        return ModelResponse(text=f"[censored] {original_res.text}")
-
-    ctx.on("llm/call", rewrite_middleware, mode=EventMode.WATERFALL)
-
-    final_res = await ctx.llm.call(messages=[{"role": "user", "content": "hello"}])
-    assert final_res.text == "[censored] raw response"
+    fourth = [chunk async for chunk in adapter.stream({"messages": messages})]
+    assert fourth[1] == {
+        "type": "text-delta",
+        "index": 0,
+        "text": "Default mock response",
+    }
+    assert adapter.call_history[0]["messages"] == messages
+    assert len(adapter.call_history) == 4
 
 
 @pytest.mark.asyncio
-async def test_llm_service_initial_provider_and_active_fallback() -> None:
-    """Verifies passing provider to LLMService constructor and active fallback on unregister."""
-    ctx = Context()
-    initial_p = MockLLMProvider()
-    service = LLMService(ctx, {"provider": initial_p})
-    assert service.get_provider("default") is initial_p
-    assert service.active_provider is initial_p
-
-    # Register second provider
-    second_p = MockLLMProvider()
-    d2 = service.register_provider("second", second_p)
-
-    # Active is default. Unregister default -> active should fall back to 'second'
-    service.get_provider("default")
-    del service._providers["default"]
-    # Trigger unregister when active is being removed and other providers exist (line 122)
-    service.set_active_provider("second")
-    service.register_provider("third", MockLLMProvider())
-    d2()  # unregister 'second' which was active -> active becomes 'third'
-    assert service.active_provider is not None
-
-
-def test_llm_service_set_unknown_active_provider_raises() -> None:
-    """Verifies setting an unregistered provider as active raises KeyError."""
-    ctx = Context()
-    service = LLMService(ctx)
-    with pytest.raises(KeyError, match="not registered"):
-        service.set_active_provider("nonexistent")
-
-
-@pytest.mark.asyncio
-async def test_llm_service_stream_mock_provider() -> None:
-    """Verifies streaming from active mock provider and event emission."""
-    ctx = Context()
-    service = LLMService(ctx)
-    p = MockLLMProvider()
-    tc = ToolCallData(call_id="call_1", name="bash", arguments={})
-    p.queue_response(text="Streaming chunk 1", tool_calls=[tc])
-    service.register_provider("mock", p)
-    service.set_active_provider("mock")
-
-    chunks = []
-    emitted_chunks = []
-    ctx.on("llm/chunk", lambda c: emitted_chunks.append(c))
-
-    async for chunk in service.stream(messages=[{"role": "user", "content": "hi"}]):
-        chunks.append(chunk)
-
-    assert len(chunks) == 2
-    assert chunks[0].text == "Streaming chunk 1"
-    assert len(chunks[1].tool_calls) == 1
-    assert len(emitted_chunks) == 2
-
-
-@pytest.mark.asyncio
-async def test_llm_service_stream_no_provider_raises() -> None:
-    """Verifies streaming raises NoProviderError if no provider is registered."""
-    ctx = Context()
-    service = LLMService(ctx)
-    with pytest.raises(
-        NoProviderError, match="No active LLM provider component registered"
-    ):
-        async for _ in service.stream(messages=[{"role": "user", "content": "hi"}]):
+async def test_mock_llm_adapter_aborted_signal_raises() -> None:
+    """An aborted signal raises AbortError before any chunk is yielded."""
+    adapter = MockLlmAdapter()
+    signal = AbortSignal()
+    signal.abort("cancelled")
+    with pytest.raises(AbortError):
+        async for _chunk in adapter.stream({"messages": [], "signal": signal}):
             pass
 
 
 @pytest.mark.asyncio
-async def test_llm_service_stream_with_aborted_signal() -> None:
-    """Verifies streaming raises AbortError when AbortSignal is cancelled."""
-    from magimoire.agent.cancellation import AbortError, AbortSignal
-
-    ctx = Context()
-    service = LLMService(ctx)
-    p = MockLLMProvider()
-    p.queue_response(text="test")
-    service.register_provider("mock", p)
-    service.set_active_provider("mock")
-
-    signal = AbortSignal()
-    signal.abort()
-
-    with pytest.raises(AbortError, match="Operation was aborted"):
-        async for _ in service.stream(
-            messages=[{"role": "user", "content": "hi"}], signal=signal
-        ):
-            pass
-
-
-@pytest.mark.asyncio
-async def test_llm_service_stream_slug_routing() -> None:
-    """Verifies streaming routes to specific provider by slug."""
-    ctx = Context()
-    service = LLMService(ctx)
-    p = MockLLMProvider()
-    p.queue_response(text="routed stream")
-    service.register_provider("router", p)
-
-    received = []
-    async for chunk in service.stream(messages=[], model="router/some-model"):
-        received.append(chunk)
-
-    assert len(received) == 1
-    assert received[0].text == "routed stream"
-
-
-@pytest.mark.asyncio
-async def test_mock_llm_provider_stream_direct_and_abort() -> None:
-    """Verifies direct MockLLMProvider.stream calls, tool-only chunk, and abort signal."""
-    from magimoire.agent.cancellation import AbortError, AbortSignal
-
-    p = MockLLMProvider()
-    tc = ToolCallData(call_id="c_direct", name="ls", arguments={})
-    # Queue tool-only response (no text)
-    p.queue_response(text="", tool_calls=[tc])
-
-    chunks = []
-    async for chunk in p.stream(messages=[]):
-        chunks.append(chunk)
-
-    assert len(chunks) == 1
-    assert chunks[0].text == ""
-    assert len(chunks[0].tool_calls) == 1
-
-    # Empty text and empty tool_calls branch
-    p_empty = MockLLMProvider()
-    p_empty.queue_response(text="", tool_calls=[])
-    chunks_empty = []
-    async for chunk in p_empty.stream(messages=[]):
-        chunks_empty.append(chunk)
-    assert len(chunks_empty) == 1
-    assert chunks_empty[0].text == ""
-
-    # Now test abort on direct stream
-    signal = AbortSignal()
-    signal.abort()
-    with pytest.raises(AbortError, match="Operation was aborted"):
-        async for _ in p.stream(messages=[], signal=signal):
-            pass
-
-
-@pytest.mark.asyncio
-async def test_llm_service_stream_mid_stream_abort() -> None:
-    """Verifies abort triggered mid-stream inside LLMService.stream loop."""
-    from magimoire.agent.cancellation import AbortError, AbortSignal
-    from magimoire.llm.types import ModelChunk
-
-    class MultiChunkProvider:
-        async def generate(self, *args, **kwargs):
-            return ModelResponse(text="multi")
-
-        async def stream(self, *args, **kwargs):
-            yield ModelChunk(text="first")
-            yield ModelChunk(text="second")
-
-    ctx = Context()
-    service = LLMService(ctx)
-    service.register_provider("multi", MultiChunkProvider())
-    service.set_active_provider("multi")
-
-    signal = AbortSignal()
-
-    with pytest.raises(AbortError, match="Operation was aborted"):
-        async for chunk in service.stream(messages=[], signal=signal):
-            if chunk.text == "first":
-                signal.abort()
+async def test_llm_service_stream_without_adapter_raises() -> None:
+    """Streaming against an unregistered provider terminates with NO_ADAPTER failure."""
+    service = LLMService(Context())
+    chunks = [
+        chunk
+        async for chunk in service.stream(
+            {"provider": "nope", "model": "m", "messages": []}
+        )
+    ]
+    assert chunks[-1]["type"] == "finish"
+    assert chunks[-1]["reason"]["kind"] == "error"
+    assert chunks[-1]["reason"]["failure"]["code"] == "NO_ADAPTER"
 
 
 # ---------------------------------------------------------------------------
-# Parity LLMService / LlmRuntime tests
+# Parity LLMService / LLMService tests
 # ---------------------------------------------------------------------------
 
 
@@ -460,7 +267,6 @@ async def test_mock_llm_adapter_lists_models_and_streams_default_text() -> None:
 def test_register_adapter_validation_disposal_and_replace() -> None:
     """Adapter registration enforces all-or-nothing rules, atomic replace, and fiber disposal."""
     ctx, llm = _setup_runtime()
-    assert LlmRuntime is LLMService
 
     with pytest.raises(LlmError) as exc_info:
         llm.register_adapter(
@@ -858,7 +664,8 @@ async def test_retry_policy_image_pricing_target_and_file_request_text() -> None
 
     # Both attachments and fs resolving mapped process path
     ctx.provide(
-        "fs", SimpleNamespace(processPathFromHostPath=lambda p: "/workspace/notes.md")
+        "fs",
+        SimpleNamespace(process_path_from_host_path=lambda p: "/workspace/notes.md"),
     )
     text_with_path = llm.file_request_text(file_ref)
     assert "/workspace/notes.md" in text_with_path
@@ -1134,12 +941,12 @@ async def test_resolve_call_config_and_prepare_call_one_shot_and_cancellation() 
     assert prepared.config["maxTokens"] == 2048
     assert prepared.config["reasoningEffort"] == "high"
     assert prepared.config["temperature"] == 0.25
-    assert prepared.retryPolicy == prep_retry
-    assert prepared.adapterDefaults == {"maxTokens": True}
+    assert prepared.retry_policy == prep_retry
+    assert prepared.adapter_defaults == {"maxTokens": True}
     assert prepared.context == {"contextWindow": 16384}
-    assert prepared.inputModalities == ["text"]
-    assert prepared.systemPromptUpdate == "in-history"
-    assert prepared.toolUpdate == "in-history"
+    assert prepared.input_modalities == ["text"]
+    assert prepared.system_prompt_update == "in-history"
+    assert prepared.tool_update == "in-history"
 
     # Replace registration route away AFTER prepare_call; prepared call still binds old registration
     reg.replace(["p-renamed"])
@@ -1525,18 +1332,18 @@ async def test_stream_failure_normalization_abort_middleware_and_close() -> None
     assert mw_close_calls == 0
 
 
-def test_misc_duck_typed_camel_adapter() -> None:
-    """Plain duck-typed camelCase adapter methods work without inheriting LlmAdapter."""
+def test_misc_duck_typed_adapter() -> None:
+    """Plain duck-typed snake_case adapter methods work without inheriting LlmAdapter."""
     _, llm = _setup_runtime()
-    camel_retry = resolve_retry_policy({"mode": "normal", "maxRetries": 2})
-    camel = SimpleNamespace(
-        providerInfo=lambda p: {"id": p, "name": "Camel Name"},
-        providerRetryPolicy=lambda p: camel_retry,
+    duck_retry = resolve_retry_policy({"mode": "normal", "maxRetries": 2})
+    duck = SimpleNamespace(
+        provider_info=lambda p: {"id": p, "name": "Duck Name"},
+        provider_retry_policy=lambda p: duck_retry,
         stream=lambda opts: _ScriptedAdapter(_sample_script()).stream(opts),
     )
-    llm.register_adapter(["camel"], camel)
-    assert llm.list_providers() == [{"id": "camel", "name": "Camel Name"}]
-    assert llm.provider_retry_policy("camel") == camel_retry
+    llm.register_adapter(["duckp"], duck)
+    assert llm.list_providers() == [{"id": "duckp", "name": "Duck Name"}]
+    assert llm.provider_retry_policy("duckp") == duck_retry
 
 
 @pytest.mark.asyncio
@@ -1546,8 +1353,8 @@ async def test_remaining_service_edge_branches_and_metadata() -> None:
 
     # 1. Base fallback on duck-typed adapter omitting image_request_target
     duck = SimpleNamespace(
-        providerInfo=lambda p: {"id": p, "name": p},
-        listModels=lambda p: [
+        provider_info=lambda p: {"id": p, "name": p},
+        list_models=lambda p: [
             {
                 "provider": p,
                 "id": "cat-desc",
@@ -1555,7 +1362,7 @@ async def test_remaining_service_edge_branches_and_metadata() -> None:
                 "description": "Catalog description",
             }
         ],
-        resolveModel=lambda p, m: {
+        resolve_model=lambda p, m: {
             "provider": p,
             "id": m,
             "name": "Resolved",
@@ -1579,7 +1386,7 @@ async def test_remaining_service_edge_branches_and_metadata() -> None:
         },
     ) == {"width": 640, "height": 480, "maxBytes": 100}
 
-    # Sync listModels / resolveModel + description + no defaultEffort + resolve_call_config effective=None
+    # Sync list_models / resolve_model + description + no defaultEffort + resolve_call_config effective=None
     catalog = await llm.list_models("duck")
     assert catalog[0]["description"] == "Catalog description"
     resolved_no_def = await llm.resolve_model_info("duck", "cat-desc")
@@ -1668,7 +1475,7 @@ async def test_remaining_service_edge_branches_and_metadata() -> None:
         yield {"type": "text-delta", "text": "prepared-ok"}
 
     dict_adapter = SimpleNamespace(
-        prepareCall=lambda p, m: {
+        prepare_call=lambda p, m: {
             "model": {
                 "provider": p,
                 "id": m,
@@ -1692,14 +1499,14 @@ async def test_remaining_service_edge_branches_and_metadata() -> None:
     llm.register_adapter(["ns-adp"], ns_adapter)
 
     prep_defaulted = await llm.prepare_call({"provider": "dict-adp", "model": "m"})
-    assert prep_defaulted.adapterDefaults == {
+    assert prep_defaulted.adapter_defaults == {
         "maxTokens": True,
         "reasoningEffort": True,
     }
     prep_explicit_max = await llm.prepare_call(
         {"provider": "dict-adp", "model": "m", "maxTokens": 64}
     )
-    assert prep_explicit_max.adapterDefaults == {"reasoningEffort": True}
+    assert prep_explicit_max.adapter_defaults == {"reasoningEffort": True}
     prep_ns = await llm.prepare_call({"provider": "ns-adp", "model": "m"})
     assert [
         c
@@ -1830,6 +1637,6 @@ async def test_llm_service_emit_models_updated_contains_failures() -> None:
     ctx.on("llm/models-updated", lambda p: seen.append(p))
 
     llm.emit_models_updated("route-alpha")
-    llm.emitModelsUpdated("route-beta")
+    llm.emit_models_updated("route-beta")
     await asyncio.sleep(0)
     assert seen == ["route-alpha", "route-beta"]

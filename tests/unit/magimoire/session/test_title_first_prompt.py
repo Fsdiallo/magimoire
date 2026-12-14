@@ -17,6 +17,7 @@ from magimoire.session.title_first_prompt import (
     title_from_output,
     title_from_response,
 )
+from magimoire.session.title_llm import TitleLlmResponse
 
 CONFIG: dict[str, Any] = {
     "target_words": 5,
@@ -27,6 +28,56 @@ CONFIG: dict[str, Any] = {
 }
 
 
+class _Prepared:
+    """Fake prepared call streaming the recording fake's scripted response."""
+
+    def __init__(self, fake: "_RecordingLlm", config: dict[str, Any]) -> None:
+        self._fake = fake
+        self.config = config
+
+    async def stream(self, options: dict[str, Any]) -> Any:
+        self._fake.calls.append(
+            {
+                "messages": options["messages"],
+                "system_prompt": options["system"],
+                "model": f"{options['provider']}/{options['model']}",
+                "max_tokens": options.get("maxTokens"),
+            }
+        )
+        if self._fake.gate is not None:
+            await self._fake.gate.wait()
+        resp = self._fake.response
+        index = 0
+        if resp.text:
+            yield {"type": "block-start", "index": index, "blockType": "text"}
+            yield {"type": "text-delta", "index": index, "text": resp.text}
+            yield {
+                "type": "block-end",
+                "index": index,
+                "block": {"type": "text", "text": resp.text},
+            }
+            index += 1
+        for tool_call in resp.tool_calls:
+            yield {"type": "block-start", "index": index, "blockType": "tool-call"}
+            yield {
+                "type": "block-end",
+                "index": index,
+                "block": {
+                    "type": "tool-call",
+                    "id": tool_call.call_id,
+                    "name": tool_call.name,
+                    "arguments": tool_call.arguments,
+                },
+            }
+            index += 1
+        kind = {
+            "stop": "stop",
+            "tool_calls": "tool-calls",
+            "max_tokens": "max-tokens",
+        }.get(resp.finish_reason, resp.finish_reason)
+        yield {"type": "finish", "reason": {"kind": kind}}
+
+
 class _RecordingLlm:
     """Fake LLM service recording calls and returning scripted responses."""
 
@@ -35,11 +86,11 @@ class _RecordingLlm:
         self.response = response or ModelResponse(text="Recorded Title")
         self.gate: asyncio.Event | None = None
 
-    async def call(self, **kwargs: Any) -> ModelResponse:
-        self.calls.append(kwargs)
-        if self.gate is not None:
-            await self.gate.wait()
-        return self.response
+    async def prepare_call(
+        self, config: dict[str, Any], signal: Any = None, configure: Any = None
+    ) -> _Prepared:
+        del signal, configure
+        return _Prepared(self, config)
 
 
 def _request(
@@ -59,6 +110,17 @@ def _request(
 
 def _session() -> Session:
     return Session.create("s1")
+
+
+def _resp(
+    text: str, finish_kind: str = "stop", *, tool_call: bool = False
+) -> TitleLlmResponse:
+    blocks: list[dict[str, Any]] = [{"type": "text", "text": text}]
+    if tool_call:
+        blocks.append(
+            {"type": "tool-call", "id": "c1", "name": "tool", "arguments": {}}
+        )
+    return TitleLlmResponse(blocks=tuple(blocks), finish_kind=finish_kind)  # type: ignore[arg-type]
 
 
 # ---------------------------------------------------------------------------
@@ -171,15 +233,12 @@ def test_title_from_output(text: str, expected: str) -> None:
 @pytest.mark.parametrize(
     "response,expected",
     [
-        (ModelResponse(text="Hello World", finish_reason="stop"), "Hello World"),
-        (
-            ModelResponse(text="**Hello World**\ncommentary", finish_reason="stop"),
-            "Hello World",
-        ),
+        (_resp("Hello World"), "Hello World"),
+        (_resp("**Hello World**\ncommentary"), "Hello World"),
     ],
 )
 def test_title_from_response_accepts_stop(
-    response: ModelResponse, expected: str
+    response: TitleLlmResponse, expected: str
 ) -> None:
     assert title_from_response(response) == expected
 
@@ -187,39 +246,21 @@ def test_title_from_response_accepts_stop(
 @pytest.mark.parametrize(
     "response,match",
     [
-        (
-            ModelResponse(text="Hello", finish_reason="tool_calls"),
-            "must contain text only",
-        ),
-        (
-            ModelResponse(text="Hello", finish_reason="max_tokens"),
-            "reached maxOutputTokens",
-        ),
-        (
-            ModelResponse(text="Hello", finish_reason="error"),
-            "unsupported title finish",
-        ),
-        (
-            ModelResponse(
-                text="Hello",
-                finish_reason="stop",
-                tool_calls=[
-                    {"call_id": "c1", "name": "tool", "arguments": {}},
-                ],
-            ),
-            "must contain text only",
-        ),
-        (ModelResponse(text="", finish_reason="stop"), "produced no text"),
-        (ModelResponse(text="   \n ", finish_reason="stop"), "produced no text"),
+        (_resp("Hello", "tool-calls"), "must contain text only"),
+        (_resp("Hello", "max-tokens"), "reached maxOutputTokens"),
+        (_resp("Hello", "error"), "unsupported title finish"),
+        (_resp("Hello", tool_call=True), "must contain text only"),
+        (_resp(""), "produced no text"),
+        (_resp("   \n "), "produced no text"),
     ],
 )
-def test_title_from_response_rejects(response: ModelResponse, match: str) -> None:
+def test_title_from_response_rejects(response: TitleLlmResponse, match: str) -> None:
     with pytest.raises(ValueError, match=match):
         title_from_response(response)
 
 
 def test_title_from_response_strips_controls() -> None:
-    response = ModelResponse(text="\x1b[31mHello\x1b[0m World", finish_reason="stop")
+    response = _resp("\x1b[31mHello\x1b[0m World")
     assert title_from_response(response) == "Hello World"
 
 
@@ -269,14 +310,16 @@ async def test_generate_logs_request_event_before_dispatch() -> None:
     seen: list[bool] = []
 
     class _CheckingLlm(_RecordingLlm):
-        async def call(self, **kwargs: Any) -> ModelResponse:
+        async def prepare_call(
+            self, config: dict[str, Any], signal: Any = None, configure: Any = None
+        ) -> _Prepared:
             events = [
                 event
                 for event in session.events
                 if event.type == "session/title-llm-request"
             ]
             seen.append(len(events) == 1)
-            return await super().call(**kwargs)
+            return await super().prepare_call(config, signal, configure)
 
     session = _session()
     llm = _CheckingLlm()

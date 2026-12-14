@@ -542,8 +542,8 @@ async def test_child_and_grandchild_plugin_fibers_in_scope() -> None:
         yield lambda: cleaned.append("scope-gen")
 
     scope.ctx.effect(_scope_gen_effect, label="scope-gen")
-    assert callable(scope.rawDispose)
-    assert scope.rawDispose == scope.raw_dispose
+    assert callable(scope.raw_dispose)
+    assert scope.raw_dispose == scope.raw_dispose
 
     child_fiber = scope.ctx.use(_ChildPlugin)
     await scope.ctx.flush()
@@ -555,7 +555,7 @@ async def test_child_and_grandchild_plugin_fibers_in_scope() -> None:
     assert sorted(cleaned) == ["child-effect", "grandchild"]
 
     # Disposing the scope later cleans up scope's own generator effect
-    await scope.rawDispose()
+    await scope.raw_dispose()
     assert cleaned[-1] == "scope-gen"
 
 

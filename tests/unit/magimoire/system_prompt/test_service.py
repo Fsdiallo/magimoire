@@ -17,7 +17,6 @@ from magimoire.system_prompt import (
     PERSONA_PREFIX_SECTION,
     PERSONA_SUFFIX_SECTION,
     TOOL_ORDER_REST,
-    Config,
     PromptContextOrderName,
     PromptSectionOrderName,
     SystemPromptConfig,
@@ -1087,8 +1086,7 @@ async def test_snake_case_config_empty_context_and_legacy_cleanup() -> None:
 @pytest.mark.asyncio
 async def test_config_validation_teardown_and_optional_edge_cases() -> None:
     """Config validates before registration, teardown clears slots, and optional None keys work."""
-    # Type exports exist and match expected type aliases
-    assert Config is SystemPromptConfig
+    assert SystemPromptConfig is not None
     sec_order_name: PromptSectionOrderName = "HARNESS_IDENTITY"
     ctx_order_name: PromptContextOrderName = "WORKING_DIRECTORY"
     assert sec_order_name == "HARNESS_IDENTITY"

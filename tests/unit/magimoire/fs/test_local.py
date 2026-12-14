@@ -41,7 +41,7 @@ async def test_local_filesystem_resolve_stat_lstat_containment_and_uris(
     fs: FileSystem = ctx.fs
 
     assert fs.sandbox_mode is None
-    assert fs.sandboxMode is None
+    assert fs.sandbox_mode is None
     assert fs.process_path_from_host_path(str(tmp_path / "x")) == str(tmp_path / "x")
 
     real_file = tmp_path / "real.txt"
@@ -276,21 +276,21 @@ async def test_filesystem_camelcase_aliases_and_watch_default(tmp_path: Path) ->
     fs: FileSystem = ctx.fs
 
     f1 = await fs.resolve("alias_api.txt")
-    await fs.writeText(f1, "hello world\n")
-    assert fs.processPath(f1) == fs.process_path(f1)
-    assert fs.processPathFromHostPath(str(tmp_path)) == fs.process_path_from_host_path(
+    await fs.write_text(f1, "hello world\n")
+    assert fs.process_path(f1) == fs.process_path(f1)
+    assert fs.process_path_from_host_path(
         str(tmp_path)
-    )
-    assert fs.fileUrl(f1) == fs.file_url(f1)
-    assert await fs.readText(f1) == "hello world\n"
-    assert "".join([c async for c in await fs.streamText(f1)]) == "hello world\n"
-    assert await fs.readBytes(f1, None, 100) == b"hello world\n"
-    assert await fs.readByteRange(f1, {"offset": 0, "length": 5}) == b"hello"
-    e = await fs.editText(
+    ) == fs.process_path_from_host_path(str(tmp_path))
+    assert fs.file_url(f1) == fs.file_url(f1)
+    assert await fs.read_text(f1) == "hello world\n"
+    assert "".join([c async for c in await fs.stream_text(f1)]) == "hello world\n"
+    assert await fs.read_bytes(f1, None, 100) == b"hello world\n"
+    assert await fs.read_byte_range(f1, {"offset": 0, "length": 5}) == b"hello"
+    e = await fs.edit_text(
         f1, {"oldString": "world", "newString": "there", "replaceAll": False}
     )
     assert e["after"] == "hello there\n"
-    p = await fs.patchText(
+    p = await fs.patch_text(
         f1,
         [
             {
@@ -303,12 +303,12 @@ async def test_filesystem_camelcase_aliases_and_watch_default(tmp_path: Path) ->
     )
     assert p["after"] == "hi there\n"
     d = await fs.resolve(".")
-    listed = await fs.listDir(d)
+    listed = await fs.list_dir(d)
     assert any(item["name"] == "alias_api.txt" for item in listed)
     f2 = await fs.resolve("alias_moved.txt")
-    mv = await fs.moveFile(f1, f2, {})
+    mv = await fs.move_file(f1, f2, {})
     assert mv["sourceDeleted"] is True
-    dl = await fs.deleteFile(f2)
+    dl = await fs.delete_file(f2)
     assert dl["before"] == "hi there\n"
 
     # Base FileSystem.watch and process_path_from_host_path default behavior

@@ -12,9 +12,7 @@ from magimoire.fs.patch import (
     PatchOperation,
     PatchParseError,
     apply_hunks,
-    applyHunks,
     parse_patch,
-    parsePatch,
 )
 from magimoire.fs.service import FileSystem
 from magimoire.fs.types import (
@@ -74,13 +72,11 @@ __all__ = [
     "PatchParseError",
     "PathParts",
     "abbreviate_home_path",
-    "applyHunks",
     "apply_hunks",
     "apply_observation_policy",
     "expand_home_prefix",
     "file_address_for",
     "is_absolute_workspace_path",
-    "parsePatch",
     "parse_patch",
     "path_parts_of",
     "resolve_workspace_path",

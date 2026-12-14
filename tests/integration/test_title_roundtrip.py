@@ -6,7 +6,8 @@ from typing import Any, ClassVar
 import pytest
 from animas import Context
 
-from magimoire import MockLLMProvider, create_harness
+from magimoire import create_harness
+from magimoire.llm.service import MockLlmAdapter
 from magimoire.session.store import Session
 
 
@@ -28,7 +29,7 @@ class _MockProviderComponent:
     inject: ClassVar[list[str]] = ["llm"]
 
     def __init__(self, ctx: Context) -> None:
-        ctx.llm.register_provider("mock", MockLLMProvider())
+        ctx.llm.register_adapter(["mock"], MockLlmAdapter())
 
 
 @pytest.mark.asyncio

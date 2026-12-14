@@ -501,18 +501,3 @@ def assemble_assistant_stream(
         else:
             assert_never(record, "assemble_assistant_stream")
     return target
-
-
-expandAssistantStream = expand_assistant_stream
-isTokenDelta = is_token_delta
-isVisibleChunk = is_visible_chunk
-chunkHasVisibleText = chunk_has_visible_text
-runFirstTokenTime = run_first_token_time
-runFirstVisibleTime = run_first_visible_time
-assistantStreamFirstTokenTime = assistant_stream_first_token_time
-assistantStreamHasVisibleContent = assistant_stream_has_visible_content
-assistantStreamHasVisibleText = assistant_stream_has_visible_text
-lastAssistantStreamChunk = last_assistant_stream_chunk
-assistantStreamChunks = assistant_stream_chunks
-joinAssistantStreamText = join_assistant_stream_text
-assembleAssistantStream = assemble_assistant_stream

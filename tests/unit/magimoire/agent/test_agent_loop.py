@@ -34,7 +34,7 @@ from magimoire.session.projection_registry import SessionProjectionRegistry
 from magimoire.session.service import SessionService
 from magimoire.system_prompt.service import SystemPromptService
 from magimoire.tools.native_executor import apply as apply_native_executor
-from magimoire.tools.service import ToolService
+from magimoire.tools.service import ToolsService
 
 
 class _OkAdapter(LlmAdapter):
@@ -56,7 +56,7 @@ async def _boot_context(
     if identities is not None:
         ctx.provide(CONFIGURED_AGENT_IDENTITIES_KEY, identities)
     ctx.use(SystemPromptService, {"include_identity": False})
-    ctx.use(ToolService)
+    ctx.use(ToolsService)
     ctx.use(apply_native_executor)
     ctx.use(LLMService)
     ctx.use(SessionProjectionRegistry)
@@ -619,7 +619,7 @@ async def test_configured_startup_modes_failures_routes_and_draining(
         "agent-loop/config-start-failed", lambda payload: failures.append(payload)
     )
     ctx_fail.use(SystemPromptService, {"include_identity": False})
-    ctx_fail.use(ToolService)
+    ctx_fail.use(ToolsService)
     ctx_fail.use(apply_native_executor)
     ctx_fail.use(LLMService)
     ctx_fail.use(SessionProjectionRegistry)
@@ -663,7 +663,7 @@ async def test_configured_startup_modes_failures_routes_and_draining(
     reopen_failures: list[dict[str, Any]] = []
     ctx_reopen.on("agent-loop/config-start-failed", lambda p: reopen_failures.append(p))
     ctx_reopen.use(SystemPromptService, {"include_identity": False})
-    ctx_reopen.use(ToolService)
+    ctx_reopen.use(ToolsService)
     ctx_reopen.use(apply_native_executor)
     ctx_reopen.use(LLMService)
     ctx_reopen.use(SessionProjectionRegistry)
@@ -711,7 +711,7 @@ async def test_configured_startup_modes_failures_routes_and_draining(
     # 4. Draining active agent + session holding same sessionId before AgentLoop mounts
     ctx_drain = Context()
     ctx_drain.use(SystemPromptService, {"include_identity": False})
-    ctx_drain.use(ToolService)
+    ctx_drain.use(ToolsService)
     ctx_drain.use(apply_native_executor)
     ctx_drain.use(LLMService)
     ctx_drain.use(SessionProjectionRegistry)
@@ -742,7 +742,7 @@ async def test_configured_startup_modes_failures_routes_and_draining(
     # 5. Factory disposed while draining configured identity (exits cleanly without crash)
     ctx_drain_abort = Context()
     ctx_drain_abort.use(SystemPromptService, {"include_identity": False})
-    ctx_drain_abort.use(ToolService)
+    ctx_drain_abort.use(ToolsService)
     ctx_drain_abort.use(apply_native_executor)
     ctx_drain_abort.use(LLMService)
     ctx_drain_abort.use(SessionProjectionRegistry)
@@ -828,7 +828,7 @@ async def test_create_seed_meta_resume_rollback_owner_dispose_and_teardown_error
     #    _initialize_agent error closing owned_handle, and close() raising warning)
     ctx2 = Context()
     ctx2.use(SystemPromptService, {"include_identity": False})
-    ctx2.use(ToolService)
+    ctx2.use(ToolsService)
     ctx2.use(apply_native_executor)
     ctx2.use(LLMService)
     ctx2.use(SessionProjectionRegistry)
@@ -875,7 +875,7 @@ async def test_create_seed_meta_resume_rollback_owner_dispose_and_teardown_error
     # Replace wrapper on_read to trigger owner dispose during read
     ctx3 = Context()
     ctx3.use(SystemPromptService, {"include_identity": False})
-    ctx3.use(ToolService)
+    ctx3.use(ToolsService)
     ctx3.use(apply_native_executor)
     ctx3.use(LLMService)
     ctx3.use(SessionProjectionRegistry)
@@ -902,7 +902,7 @@ async def test_create_seed_meta_resume_rollback_owner_dispose_and_teardown_error
     # 3. Live agent teardown collecting errors from sessions.flush and stored.handle.close
     ctx4 = Context()
     ctx4.use(SystemPromptService, {"include_identity": False})
-    ctx4.use(ToolService)
+    ctx4.use(ToolsService)
     ctx4.use(apply_native_executor)
     ctx4.use(LLMService)
     ctx4.use(SessionProjectionRegistry)
@@ -982,7 +982,7 @@ async def test_agent_loop_remaining_route_drain_inactive_and_teardown_paths(
     #    and factory dispose while draining (496)
     ctx_drain = Context()
     ctx_drain.use(SystemPromptService, {"include_identity": False})
-    ctx_drain.use(ToolService)
+    ctx_drain.use(ToolsService)
     ctx_drain.use(apply_native_executor)
     ctx_drain.use(LLMService)
     ctx_drain.use(SessionProjectionRegistry)
@@ -1018,7 +1018,7 @@ async def test_agent_loop_remaining_route_drain_inactive_and_teardown_paths(
     # Factory disposed while draining configured identity WITH persistence -> hits line 496
     ctx_drain_abort = Context()
     ctx_drain_abort.use(SystemPromptService, {"include_identity": False})
-    ctx_drain_abort.use(ToolService)
+    ctx_drain_abort.use(ToolsService)
     ctx_drain_abort.use(apply_native_executor)
     ctx_drain_abort.use(LLMService)
     ctx_drain_abort.use(SessionProjectionRegistry)
@@ -1057,7 +1057,7 @@ async def test_agent_loop_remaining_route_drain_inactive_and_teardown_paths(
 
     ctx_win = Context()
     ctx_win.use(SystemPromptService, {"include_identity": False})
-    ctx_win.use(ToolService)
+    ctx_win.use(ToolsService)
     ctx_win.use(apply_native_executor)
     ctx_win.use(LLMService)
     ctx_win.use(SessionProjectionRegistry)
@@ -1108,7 +1108,7 @@ async def test_agent_loop_remaining_route_drain_inactive_and_teardown_paths(
     # Also cover 476 (_report_configured_startup_failure inactive) & 512 (_restore_or_create_configured inactive)
     ctx_win2 = Context()
     ctx_win2.use(SystemPromptService, {"include_identity": False})
-    ctx_win2.use(ToolService)
+    ctx_win2.use(ToolsService)
     ctx_win2.use(apply_native_executor)
     ctx_win2.use(LLMService)
     ctx_win2.use(SessionProjectionRegistry)
@@ -1190,7 +1190,7 @@ async def test_agent_loop_remaining_route_drain_inactive_and_teardown_paths(
 
     ctx_sig_init = Context()
     ctx_sig_init.use(SystemPromptService, {"include_identity": False})
-    ctx_sig_init.use(ToolService)
+    ctx_sig_init.use(ToolsService)
     ctx_sig_init.use(apply_native_executor)
     ctx_sig_init.use(LLMService)
     ctx_sig_init.use(SessionProjectionRegistry)
@@ -1225,7 +1225,7 @@ async def test_agent_loop_remaining_route_drain_inactive_and_teardown_paths(
     # 5. Concurrent dispose while _publish awaits setup (hits 788, 906) + rollback dispose failure (956-957)
     ctx_pub = Context()
     ctx_pub.use(SystemPromptService, {"include_identity": False})
-    ctx_pub.use(ToolService)
+    ctx_pub.use(ToolsService)
     ctx_pub.use(apply_native_executor)
     ctx_pub.use(LLMService)
     ctx_pub.use(SessionProjectionRegistry)
@@ -1268,7 +1268,7 @@ async def test_agent_loop_remaining_route_drain_inactive_and_teardown_paths(
     #    plus _append_unstored_suffix failure BEFORE sessions.enter (800->805, 812->815)!
     ctx_live_assert = Context()
     ctx_live_assert.use(SystemPromptService, {"include_identity": False})
-    ctx_live_assert.use(ToolService)
+    ctx_live_assert.use(ToolsService)
     ctx_live_assert.use(apply_native_executor)
     ctx_live_assert.use(LLMService)
     ctx_live_assert.use(SessionProjectionRegistry)
@@ -1335,7 +1335,7 @@ async def test_agent_loop_remaining_route_drain_inactive_and_teardown_paths(
     #    803-804 sessions.flush, 807-808 handle.close, 817 ExceptionGroup)
     ctx_agg = Context()
     ctx_agg.use(SystemPromptService, {"include_identity": False})
-    ctx_agg.use(ToolService)
+    ctx_agg.use(ToolsService)
     ctx_agg.use(apply_native_executor)
     ctx_agg.use(LLMService)
     ctx_agg.use(SessionProjectionRegistry)
@@ -1417,7 +1417,7 @@ async def test_agent_loop_remaining_route_drain_inactive_and_teardown_paths(
 
     ctx_abandon = Context()
     ctx_abandon.use(SystemPromptService, {"include_identity": False})
-    ctx_abandon.use(ToolService)
+    ctx_abandon.use(ToolsService)
     ctx_abandon.use(apply_native_executor)
     ctx_abandon.use(LLMService)
     ctx_abandon.use(SessionProjectionRegistry)
@@ -1466,7 +1466,7 @@ async def test_agent_loop_remaining_route_drain_inactive_and_teardown_paths(
 
     ctx_wrap = Context()
     ctx_wrap.use(SystemPromptService, {"include_identity": False})
-    ctx_wrap.use(ToolService)
+    ctx_wrap.use(ToolsService)
     ctx_wrap.use(apply_native_executor)
     ctx_wrap.use(LLMService)
     ctx_wrap.use(SessionProjectionRegistry)

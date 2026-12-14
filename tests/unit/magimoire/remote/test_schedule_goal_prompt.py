@@ -16,7 +16,7 @@ from typing import Any
 import pytest
 
 from magimoire import create_harness
-from magimoire.llm.service import MockLlmAdapter, MockLLMProvider
+from magimoire.llm.service import MockLlmAdapter
 from magimoire.remote.controllers import RemoteControllers
 from magimoire.session.events import EventType
 
@@ -321,7 +321,7 @@ async def test_session_prompt_admits_image_attachments(ctx: Any) -> None:
     A provider must be explicitly configured; the dead kilo default no longer
     applies, so the test registers the mock provider and selects it.
     """
-    ctx.llm.register_provider("mock", MockLLMProvider())
+
     ctx.llm.register_adapter(["mock"], MockLlmAdapter())
     controllers = await _controllers(ctx)
     data = base64.b64encode(PNG_BYTES).decode()

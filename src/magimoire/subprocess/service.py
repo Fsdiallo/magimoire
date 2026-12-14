@@ -77,15 +77,6 @@ class SubprocessRuntime(Service, ABC):
         """Resolve *command* to an executable path or fail loud."""
         ...
 
-    async def resolveExecutable(
-        self,
-        command: str,
-        env: Mapping[str, str] | None = None,
-        signal: AbortSignal | None = None,
-    ) -> str:
-        """CamelCase alias for :meth:`resolve_executable`."""
-        return await self.resolve_executable(command, env, signal)
-
     @abstractmethod
     def spawn(self, spec: SubprocessSpawnSpec) -> SubprocessHandle:
         """Validate *spec* and spawn a managed subprocess handle."""

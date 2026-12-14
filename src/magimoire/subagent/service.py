@@ -143,7 +143,7 @@ class SubagentService(Service):
             self._manager = SubagentManager(ctx)
         return self._manager
 
-    async def startActivation(
+    async def start_activation(
         self,
         spec: SubagentSpec,
         *,
@@ -543,7 +543,6 @@ class SubagentService(Service):
 
 
 # Alias used by the tools and providers.
-SubagentRecordMember = _Member
 
 
 __all__ = [

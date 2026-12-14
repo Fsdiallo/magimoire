@@ -24,14 +24,14 @@ from magimoire.system_prompt.service import (
     render_context_snapshot,
 )
 from magimoire.tools.native_executor import apply as apply_native_executor
-from magimoire.tools.service import ToolService
+from magimoire.tools.service import ToolsService
 
 
 async def _mount_stack(ctx: Context, default_dir: Path | None = None) -> None:
     ctx.use(SessionProjectionRegistry)
     ctx.use(SessionService)
     ctx.use(LLMService)
-    ctx.use(ToolService)
+    ctx.use(ToolsService)
     ctx.use(apply_native_executor)
     ctx.use(SystemPromptService)
     ctx.use(LocalFileSystem)
@@ -276,7 +276,7 @@ async def test_legacy_working_directory_change_ignored_by_working_dir_and_sandbo
     ctx.use(SessionProjectionRegistry)
     ctx.use(SessionService)
     ctx.use(LLMService)
-    ctx.use(ToolService)
+    ctx.use(ToolsService)
     ctx.use(apply_native_executor)
     ctx.use(SystemPromptService)
     ctx.use(LocalFileSystem)

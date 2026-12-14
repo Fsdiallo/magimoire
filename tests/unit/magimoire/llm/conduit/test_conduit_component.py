@@ -589,7 +589,7 @@ async def test_component_retry_facts_and_atomic_directory_rollback() -> None:
             }
         },
     )
-    assert ctx.llm._adapters["relay"].retry_policy["maxRetries"] == 9
+    assert ctx.llm._adapters["relay"].retry_policy.max_retries == 9
 
     # Same-mode maxRetries change updates _adapters retry_policy via _route_facts
     await ctx.fiber.update(
@@ -604,7 +604,7 @@ async def test_component_retry_facts_and_atomic_directory_rollback() -> None:
             }
         }
     )
-    assert ctx.llm._adapters["relay"].retry_policy["maxRetries"] == 3
+    assert ctx.llm._adapters["relay"].retry_policy.max_retries == 3
 
     ctx.llm.register_configurable_providers(
         [
@@ -651,4 +651,4 @@ async def test_component_retry_facts_and_atomic_directory_rollback() -> None:
             }
         }
     )
-    assert ctx.llm._adapters["relay"].retry_policy["maxRetries"] == 2
+    assert ctx.llm._adapters["relay"].retry_policy.max_retries == 2

@@ -77,7 +77,7 @@ def test_resolve_profiles_serves_a_catalog_lane() -> None:
     assert profile.display_name == "openai"
     assert profile.api_key_env == "OPENAI_API_KEY"
     assert "gpt-4o" in profile.models
-    assert profile.retry_policy["mode"] == "normal"
+    assert profile.retry_policy.mode == "normal"
 
 
 def test_resolve_profiles_serves_a_declared_route() -> None:
@@ -192,6 +192,6 @@ def test_retry_policy_follows_the_harness_policy() -> None:
         {"retryPolicy": {"mode": "normal", "maxRetries": 2}}
     )
     resolved = ResolvedProfile("openai", profile, {})
-    assert resolved.retry_policy["mode"] == "normal"
-    assert resolved.retry_policy["maxRetries"] == 2
-    assert resolved.retry_policy["retryableCodes"]
+    assert resolved.retry_policy.mode == "normal"
+    assert resolved.retry_policy.max_retries == 2
+    assert resolved.retry_policy.retryable_codes

@@ -308,7 +308,7 @@ async def test_schedule_persistence_timing_and_execution_loop(tmp_path: Any) -> 
     from animas import Context
 
     from magimoire import create_harness
-    from magimoire.llm.service import MockLlmAdapter, MockLLMProvider
+    from magimoire.llm.service import MockLlmAdapter
     from magimoire.schedule.engine import _compute_next_run, _next_cron
 
     ctx = Context()
@@ -609,7 +609,7 @@ async def test_schedule_persistence_timing_and_execution_loop(tmp_path: Any) -> 
     # Default executor with AgentRegistry (session target create + resume)
     ctx_agent = create_harness(storage_dir=tmp_path / "agent_sess")
     await ctx_agent.flush()
-    ctx_agent.llm.register_provider("mock", MockLLMProvider())
+
     ctx_agent.llm.register_adapter(["mock"], MockLlmAdapter())
     sched_agent = ctx_agent.schedule
     sched_agent.schedule_create(

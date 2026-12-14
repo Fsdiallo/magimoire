@@ -10,7 +10,7 @@ from animas import Context
 from magimoire.session.events import ToolCallData
 from magimoire.system_prompt.service import SystemPromptService
 from magimoire.tools.fs import apply, handle_edit_file
-from magimoire.tools.service import ToolService
+from magimoire.tools.service import ToolsService
 
 
 @pytest.mark.asyncio
@@ -65,10 +65,10 @@ async def test_handle_edit_file(tmp_path: Path) -> None:
 
 @pytest.mark.asyncio
 async def test_edit_component_integration(tmp_path: Path) -> None:
-    """Verifies edit_file component mounts and executes via ToolService."""
+    """Verifies edit_file component mounts and executes via ToolsService."""
     ctx = Context()
     ctx.use(SystemPromptService)
-    ctx.use(ToolService)
+    ctx.use(ToolsService)
     ctx.use(apply)
     await ctx.flush()
 
@@ -96,7 +96,7 @@ async def test_edit_component_registers_system_prompt_section() -> None:
     """Verifies the component registers tool:edit_file prompt guidance."""
     ctx = Context()
     ctx.use(SystemPromptService)
-    ctx.use(ToolService)
+    ctx.use(ToolsService)
     ctx.use(apply)
     await ctx.flush()
 

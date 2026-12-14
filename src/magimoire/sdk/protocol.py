@@ -97,7 +97,6 @@ class SdkEncodedImageBlock(TypedDict):
     name: NotRequired[str]
 
 
-SdkPromptContentBlock = PromptContentBlock
 SdkRunStatus = Literal["ok", "error"]
 
 

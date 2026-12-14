@@ -107,11 +107,6 @@ class Scope:
     _fiber: Fiber
     _disposing: asyncio.Task[None] | None = None
 
-    @property
-    def rawDispose(self) -> Callable[[], Awaitable[None]]:
-        """Alias for :attr:`raw_dispose`."""
-        return self.raw_dispose
-
     async def dispose(self) -> None:
         """Dispose every scope-owned registration, sharing quiescence across calls."""
         if self._disposing is None:

@@ -16,7 +16,7 @@ from magimoire import create_harness
 from magimoire.acp.server import AcpServer
 from magimoire.agent.preset_prompt import apply as apply_preset_prompt
 from magimoire.attachments.service import AttachmentError, AttachmentStore
-from magimoire.llm.service import MockLlmAdapter, MockLLMProvider
+from magimoire.llm.service import MockLlmAdapter
 from magimoire.remote.controllers import RemoteControllers
 from magimoire.sdk.protocol import JsonRpcLineTransport
 from magimoire.session.events import EventType
@@ -134,9 +134,9 @@ async def test_present_files_tool_emits_deliverables_presented(tmp_path: Path) -
 
     # Minimal entry without title/label/description and without ctx.fs
     no_fs_ctx = Context()
-    from magimoire.tools.service import ToolService
+    from magimoire.tools.service import ToolsService
 
-    ToolService(no_fs_ctx)
+    ToolsService(no_fs_ctx)
     apply_present_tool(no_fs_ctx)
     minimal_tool = no_fs_ctx.tools.get("present_files")
     minimal_res = await minimal_tool["execute"](
@@ -277,7 +277,7 @@ async def test_acp_authenticate_and_no_mock_fallback(
 ) -> None:
     ctx = create_harness(storage_dir=tmp_path)
     await ctx.flush()
-    ctx.llm.register_provider("mock", MockLLMProvider())
+
     ctx.llm.register_adapter(["mock"], MockLlmAdapter())
     transport = JsonRpcLineTransport(asyncio.StreamReader(), _DummyWriter())  # type: ignore[arg-type]
     server = AcpServer(ctx, transport, {"provider": "mock"})

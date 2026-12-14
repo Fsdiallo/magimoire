@@ -26,7 +26,7 @@ from magimoire.subagent.types import (
     SubagentSpec,
     SubagentState,
 )
-from magimoire.tools.service import ToolService
+from magimoire.tools.service import ToolsService
 
 logger = logging.getLogger(__name__)
 
@@ -173,19 +173,11 @@ class SubagentManager(Service):
         return records
 
     def _copy_providers(self, child_ctx: Context) -> None:
-        """Copies the parent's providers onto the child, preserving the active one."""
+        """Copies the parent's adapter routes onto the child."""
         parent_llm = getattr(self.ctx, "llm", None)
         if parent_llm is None:
             return
         child_llm = child_ctx.llm
-        active = parent_llm.active_provider
-        active_name: str | None = None
-        for name, provider in parent_llm.providers.items():
-            child_llm.register_provider(name, provider)
-            if provider is active:
-                active_name = name
-        if active_name is not None:
-            child_llm.set_active_provider(active_name)
         parent_adapters = getattr(parent_llm, "_adapters", None)
         if isinstance(parent_adapters, dict):  # pragma: no branch
             existing = {str(item["id"]) for item in child_llm.list_providers()}
@@ -217,7 +209,7 @@ class SubagentManager(Service):
 
     def _populate_child_tools(
         self,
-        child_tools: ToolService,
+        child_tools: ToolsService,
         spec: SubagentSpec,
     ) -> list[str]:
         """Copies parent tools the child does not already mount."""

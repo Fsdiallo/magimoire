@@ -1,4 +1,4 @@
-"""Unit tests for ToolsService (including legacy ToolService transition coverage)."""
+"""Unit tests for ToolsService (including legacy ToolsService transition coverage)."""
 
 from __future__ import annotations
 
@@ -23,7 +23,7 @@ from magimoire.tools.contracts import (
 from magimoire.tools.native_executor import apply as apply_native_executor
 from magimoire.tools.schema import define_tool
 from magimoire.tools.schema import define_tool as legacy_define_tool
-from magimoire.tools.service import ToolRuntime, ToolService, ToolsService
+from magimoire.tools.service import ToolsService
 
 
 def _parity_tool(
@@ -59,7 +59,7 @@ async def _mount_tools() -> Context:
 
 
 # ---------------------------------------------------------------------------
-# Legacy ToolService compatibility tests (kept active until P3-6)
+# Legacy ToolsService compatibility tests (kept active until P3-6)
 # ---------------------------------------------------------------------------
 
 
@@ -67,7 +67,7 @@ async def _mount_tools() -> Context:
 async def test_tool_service_register_unregister_and_get() -> None:
     """Verifies tool registration, retrieval, and disposal."""
     ctx = Context()
-    service = ToolService(ctx)
+    service = ToolsService(ctx)
 
     tool = legacy_define_tool(
         name="calc", description="calculator", execute=lambda a: 1
@@ -87,7 +87,7 @@ async def test_tool_service_register_unregister_and_get() -> None:
 async def test_tool_service_unknown_tool_legacy() -> None:
     """Legacy execution of nonexistent tool returns error result and emits event."""
     ctx = Context()
-    service = ToolService(ctx)
+    service = ToolsService(ctx)
     results_emitted: list[tuple[str, bool]] = []
     ctx.on(
         "tools/result",
@@ -106,7 +106,7 @@ async def test_tool_service_unknown_tool_legacy() -> None:
 async def test_tool_service_execute_exception_handling_legacy() -> None:
     """Legacy exceptions during tool execution trap into ToolResultData error."""
     ctx = Context()
-    service = ToolService(ctx)
+    service = ToolsService(ctx)
 
     def crashing_tool(_args: Any) -> Any:
         raise ValueError("Division by zero in tool")
@@ -126,7 +126,7 @@ async def test_tool_service_execute_exception_handling_legacy() -> None:
 async def test_tool_service_waterfall_pre_and_post_execute_legacy() -> None:
     """Legacy pre-execute and post-execute waterfall hooks."""
     ctx = Context()
-    service = ToolService(ctx)
+    service = ToolsService(ctx)
     service.register(
         legacy_define_tool(
             name="echo",
@@ -159,12 +159,6 @@ async def test_tool_service_waterfall_pre_and_post_execute_legacy() -> None:
 # ---------------------------------------------------------------------------
 # 0.2.2-rc.1 ToolsService parity tests
 # ---------------------------------------------------------------------------
-
-
-def test_tool_runtime_alias_matches() -> None:
-    """ToolRuntime and ToolService alias ToolsService."""
-    assert ToolService is ToolsService
-    assert ToolRuntime is ToolsService
 
 
 @pytest.mark.asyncio

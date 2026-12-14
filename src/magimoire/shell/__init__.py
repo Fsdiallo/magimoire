@@ -18,7 +18,6 @@ from magimoire.shell.pwsh_local import (
 )
 from magimoire.shell.pwsh_local import (
     LocalPwshExecutor,
-    PwshLocalExecutor,
     assert_serviceable_pwsh_config,
     candidate_pwsh_paths,
     resolve_pwsh_path,
@@ -55,7 +54,6 @@ __all__ = [
     "LocalShellService",
     "OutputReadSlice",
     "ParsedExitStatus",
-    "PwshLocalExecutor",
     "ShellExecRequest",
     "ShellExecSpec",
     "ShellExecution",

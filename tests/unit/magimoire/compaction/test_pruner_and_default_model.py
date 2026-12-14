@@ -21,7 +21,7 @@ from magimoire.compaction.pruner import (
     code_point_length,
     resolve_config,
 )
-from magimoire.llm.service import MockLLMProvider
+from magimoire.llm.service import MockLlmAdapter
 
 # ---------------------------------------------------------------------------
 # Config
@@ -269,7 +269,7 @@ def test_default_model_set_and_type_checks() -> None:
 async def test_agents_create_uses_default_model(tmp_path: Path) -> None:
     ctx = create_harness(storage_dir=tmp_path)
     await ctx.flush()
-    ctx.llm.register_provider("mock", MockLLMProvider())
+    ctx.llm.register_adapter(["mock"], MockLlmAdapter())
     ctx.agentDefaultModel.set("mock", "mock")
 
     handle = await ctx.agents.create({})

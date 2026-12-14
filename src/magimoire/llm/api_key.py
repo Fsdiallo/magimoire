@@ -35,6 +35,3 @@ def normalize_api_key(raw: str) -> ApiKeyCheck:
     if not _LEGAL_API_KEY.fullmatch(value):
         return {"ok": False, "reason": "illegalCharacters"}
     return {"ok": True, "value": value}
-
-
-normalizeApiKey = normalize_api_key

@@ -9741,7 +9741,7 @@ def test_installed_lifecycle_violations(
 
 
 def test_retry_chain_reuses_id_with_increasing_numbers() -> None:
-    """Producer semantics: one retryId per chain, retry counts 1, 2, ... (retry.py)."""
+    """Producer semantics: one retry_id per chain, retry counts 1, 2, ... (retry.py)."""
     events = [
         _lc(0, "turn/start", {"turn": 1}),
         _lc(1, "step/start", {"turn": 1, "step": 1}),

@@ -88,7 +88,7 @@ async def test_resolve_executable_and_abstract_alias(
     await ctx.flush()
     rt: SubprocessRuntime = ctx.subprocess
 
-    exe = await rt.resolveExecutable(sys.executable)
+    exe = await rt.resolve_executable(sys.executable)
     assert exe == sys.executable
 
     fake_bin = tmp_path / "bin"

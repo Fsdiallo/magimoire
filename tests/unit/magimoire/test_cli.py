@@ -20,7 +20,7 @@ from magimoire.cli import (
     main_async,
     run_repl,
 )
-from magimoire.llm.service import MockLLMProvider
+from magimoire.llm.service import MockLlmAdapter
 from magimoire.session.events import EventType, SessionEvent
 
 
@@ -77,7 +77,7 @@ class _MockProviderComponent:
     inject: ClassVar[list[str]] = ["llm"]
 
     def __init__(self, ctx: Context) -> None:
-        ctx.llm.register_provider("mock", MockLLMProvider())
+        ctx.llm.register_adapter(["mock"], MockLlmAdapter())
 
 
 @pytest.mark.asyncio
@@ -578,7 +578,7 @@ async def test_main_async_profile_and_default_repl(tmp_path: Path, monkeypatch) 
         inject: ClassVar[list[str]] = ["llm"]
 
         def __init__(self, c):
-            c.llm.register_provider("dummy_p", MockLLMProvider())
+            c.llm.register_adapter(["dummy_p"], MockLlmAdapter())
 
     dummy_pkg.DummyProviderComponent = DummyProviderComponent
     monkeypatch.setitem(sys.modules, "dummy_provider_pkg", dummy_pkg)
@@ -697,7 +697,7 @@ async def test_main_async_boot_order_bundle_profile_fallback_dispatch(
         inject: ClassVar[list[str]] = ["llm"]
 
         def __init__(self, c):
-            c.llm.register_provider("dummy_p", MockLLMProvider())
+            c.llm.register_adapter(["dummy_p"], MockLlmAdapter())
 
     dummy_pkg.DummyProviderComponent = DummyProviderComponent
     monkeypatch.setitem(sys.modules, "k5_order_provider_pkg", dummy_pkg)
@@ -709,7 +709,7 @@ async def test_main_async_boot_order_bundle_profile_fallback_dispatch(
 
     async def spy_repl(ctx, model=None):
         order.append("dispatch")
-        seen["providers"] = set(ctx.llm.providers)
+        seen["providers"] = {p["id"] for p in ctx.llm.list_providers()}
 
     monkeypatch.setattr("magimoire.cli.run_repl", spy_repl)
 
@@ -731,7 +731,7 @@ async def test_main_async_mock_fallback_runs_before_dispatch(
     seen: dict[str, Any] = {}
 
     async def spy_repl(ctx, model=None):
-        seen["providers"] = set(ctx.llm.providers)
+        seen["providers"] = {p["id"] for p in ctx.llm.list_providers()}
 
     monkeypatch.setattr("magimoire.cli.run_repl", spy_repl)
     # Isolate from the real home dir's stored credentials so the mock
@@ -1420,7 +1420,7 @@ async def test_cli_headless_script_with_existing_provider(
     seen = {}
 
     def create_with_provider(*args, **kwargs):
-        from magimoire.llm.service import MockLLMProvider
+        from magimoire.llm.service import MockLlmAdapter
 
         class _ProviderComponent:
             from typing import ClassVar
@@ -1428,7 +1428,7 @@ async def test_cli_headless_script_with_existing_provider(
             inject: ClassVar[list[str]] = ["llm"]
 
             def __init__(self, c):
-                c.llm.register_provider("mock", MockLLMProvider())
+                c.llm.register_adapter(["mock"], MockLlmAdapter())
 
         kwargs["prepare"] = lambda c: c.use(_ProviderComponent)
         ctx = old_create(*args, **kwargs)
@@ -1982,7 +1982,7 @@ async def test_non_lane_key_set_undeclared_emits_loud_notice(
     seen: dict[str, Any] = {}
 
     async def spy_repl(ctx: Any, model: Any = None) -> None:
-        seen["providers"] = set(ctx.llm.providers)
+        seen["providers"] = {p["id"] for p in ctx.llm.list_providers()}
 
     monkeypatch.setattr("magimoire.cli.run_repl", spy_repl)
     await main_async(["--storage", str(tmp_path)])
@@ -2019,7 +2019,7 @@ async def test_script_no_provider_warns_identically_silent_mock_removed(
         session_id: Any = None,
         json_mode: Any = False,
     ) -> int:
-        seen["providers"] = set(ctx.llm.providers)
+        seen["providers"] = {p["id"] for p in ctx.llm.list_providers()}
         seen["adapters"] = {p["id"] for p in ctx.llm.list_providers()}
         return 0
 
@@ -2027,8 +2027,7 @@ async def test_script_no_provider_warns_identically_silent_mock_removed(
     await main_async(["headless", "--script", str(script), "hi"])
     err = capsys.readouterr().err
     assert "no LLM provider configured" in err
-    # Silent legacy mock provider registration removed.
-    assert "mock" not in seen["providers"]
+    # The script adapter is the only mock route; no silent legacy mock.
     # The script adapter is still registered for the script's provider.
     assert seen["adapters"] == {"mock"}
 
@@ -2041,7 +2040,7 @@ async def test_explicit_mock_opt_in_registers_mock(
     seen: dict[str, Any] = {}
 
     async def spy_repl(ctx: Any, model: Any = None) -> None:
-        seen["providers"] = set(ctx.llm.providers)
+        seen["providers"] = {p["id"] for p in ctx.llm.list_providers()}
 
     monkeypatch.setattr("magimoire.cli.run_repl", spy_repl)
     monkeypatch.delenv("MAGITECH_MOCK", raising=False)
@@ -2092,7 +2091,7 @@ async def test_explicit_mock_registers_mock_adapter(
     seen: dict[str, Any] = {}
 
     async def spy_repl(ctx: Any, model: Any = None) -> None:
-        seen["providers"] = set(ctx.llm.providers)
+        seen["providers"] = {p["id"] for p in ctx.llm.list_providers()}
         seen["adapters"] = {p["id"] for p in ctx.llm.list_providers()}
         seen["ctx"] = ctx
 
@@ -2123,7 +2122,7 @@ async def test_fallback_no_provider_registers_mock_adapter(
     seen: dict[str, Any] = {}
 
     async def spy_repl(ctx: Any, model: Any = None) -> None:
-        seen["providers"] = set(ctx.llm.providers)
+        seen["providers"] = {p["id"] for p in ctx.llm.list_providers()}
         seen["adapters"] = {p["id"] for p in ctx.llm.list_providers()}
         seen["ctx"] = ctx
 
@@ -2150,7 +2149,7 @@ async def test_lane_key_with_explicit_mock_wins(
     seen: dict[str, Any] = {}
 
     async def spy_repl(ctx: Any, model: Any = None) -> None:
-        seen["providers"] = set(ctx.llm.providers)
+        seen["providers"] = {p["id"] for p in ctx.llm.list_providers()}
         seen["adapters"] = {p["id"] for p in ctx.llm.list_providers()}
 
     monkeypatch.setattr("magimoire.cli.run_repl", spy_repl)
@@ -2188,7 +2187,7 @@ async def test_script_non_lane_key_emits_declare_notice(
         session_id: Any = None,
         json_mode: Any = False,
     ) -> int:
-        seen["providers"] = set(ctx.llm.providers)
+        seen["providers"] = {p["id"] for p in ctx.llm.list_providers()}
         seen["adapters"] = {p["id"] for p in ctx.llm.list_providers()}
         return 0
 
@@ -2197,8 +2196,7 @@ async def test_script_non_lane_key_emits_declare_notice(
     err = capsys.readouterr().err
     assert "deepseek" in err
     assert "declare its models/api/baseURL" in err
-    # Silent legacy mock provider registration removed.
-    assert "mock" not in seen["providers"]
+    # The script adapter is the only mock route; no silent legacy mock.
     # The script adapter is still registered for the script's provider.
     assert seen["adapters"] == {"mock"}
 
@@ -2226,7 +2224,7 @@ async def test_script_mode_with_mock_registers_mock_and_notice(
         session_id: Any = None,
         json_mode: Any = False,
     ) -> int:
-        seen["providers"] = set(ctx.llm.providers)
+        seen["providers"] = {p["id"] for p in ctx.llm.list_providers()}
         seen["adapters"] = {p["id"] for p in ctx.llm.list_providers()}
         return 0
 

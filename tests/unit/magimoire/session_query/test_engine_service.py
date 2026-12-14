@@ -11,28 +11,28 @@ from magimoire.session_query.service import SessionQueryService
 
 @pytest.mark.asyncio
 async def test_engine_list_sessions_no_service() -> None:
-    """listSessions returns empty list when no session service is registered."""
+    """list_sessions returns empty list when no session service is registered."""
     ctx = Context()
     engine = SessionQueryEngine(ctx)
-    result = await engine.listSessions()
+    result = await engine.list_sessions()
     assert result == []
 
 
 @pytest.mark.asyncio
 async def test_engine_filter_sessions_no_service() -> None:
-    """filterSessions returns empty list when no session service is registered."""
+    """filter_sessions returns empty list when no session service is registered."""
     ctx = Context()
     engine = SessionQueryEngine(ctx)
-    result = await engine.filterSessions([{"kind": "id", "values": ["s1"]}])
+    result = await engine.filter_sessions([{"kind": "id", "values": ["s1"]}])
     assert result == []
 
 
 @pytest.mark.asyncio
 async def test_engine_read_title_snapshots_empty() -> None:
-    """readTitleSnapshots returns empty list for empty input."""
+    """read_title_snapshots returns empty list for empty input."""
     ctx = Context()
     engine = SessionQueryEngine(ctx)
-    result = await engine.readTitleSnapshots([])
+    result = await engine.read_title_snapshots([])
     assert result == []
 
 

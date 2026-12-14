@@ -94,9 +94,6 @@ def is_replacement_surface_event(event: SessionEvent) -> bool:
     return event.type in SURFACE_EVENT_TYPES and _is_replace_op(event.surface_op)
 
 
-isReplacementSurfaceEvent = is_replacement_surface_event
-
-
 def _content_blocks(message: Any) -> list[Any]:
     if _is_record(message) and isinstance(message.get("content"), list):
         return list(message["content"])

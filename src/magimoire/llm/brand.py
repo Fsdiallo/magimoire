@@ -15,6 +15,3 @@ AttachmentId = NewType("AttachmentId", str)
 def brand_string(value: str) -> str:
     """Identity brand helper preserving the underlying string value."""
     return value
-
-
-brandString = brand_string
