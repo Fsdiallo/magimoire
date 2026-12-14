@@ -28,6 +28,7 @@ from magimoire.llm import (
     resolve_retry_policy,
 )
 from magimoire.llm.service import MockLlmAdapter
+from magimoire.llm.types import UsageData
 from magimoire.session.events import ToolCallData
 from tests._mount import mount
 
@@ -36,7 +37,10 @@ from tests._mount import mount
 async def test_mock_llm_adapter_queue_streams_text_and_tool_calls() -> None:
     """Queued responses stream as parity chunks; exhausted queue defaults."""
     adapter = MockLlmAdapter()
-    adapter.queue_response(text="hello")
+    adapter.queue_response(
+        text="hello",
+        usage=UsageData(prompt_tokens=3, completion_tokens=2, total_tokens=5),
+    )
     adapter.queue_response(
         text="",
         tool_calls=[ToolCallData(call_id="c1", name="tool", arguments={"x": 1})],
@@ -44,9 +48,28 @@ async def test_mock_llm_adapter_queue_streams_text_and_tool_calls() -> None:
     adapter.queue_response()
     messages = [{"role": "user", "content": "hi"}]
 
+    # Title-purpose calls never consume the queue nor enter call_history.
+    titled = [
+        chunk
+        async for chunk in adapter.stream(
+            {"messages": messages, "purpose": "session-title"}
+        )
+    ]
+    assert titled[-1] == {"type": "finish", "reason": {"kind": "stop"}}
+    assert adapter.call_history == []
+
     first = [chunk async for chunk in adapter.stream({"messages": messages})]
     assert first[0] == {"type": "block-start", "index": 0, "blockType": "text"}
     assert first[1] == {"type": "text-delta", "index": 0, "text": "hello"}
+    assert {
+        "type": "usage",
+        "usage": {
+            "inputTokens": 3,
+            "outputTokens": 2,
+            "totalTokens": 5,
+            "reasoningTokens": 0,
+        },
+    } in first
     assert first[-1] == {"type": "finish", "reason": {"kind": "stop"}}
 
     second = [chunk async for chunk in adapter.stream({"messages": messages})]
@@ -74,13 +97,20 @@ async def test_mock_llm_adapter_queue_streams_text_and_tool_calls() -> None:
 
 @pytest.mark.asyncio
 async def test_mock_llm_adapter_aborted_signal_raises() -> None:
-    """An aborted signal raises AbortError before any chunk is yielded."""
+    """An aborted signal raises AbortError; the queued response is consumed."""
     adapter = MockLlmAdapter()
+    adapter.queue_response(text="queued")
     signal = AbortSignal()
     signal.abort("cancelled")
     with pytest.raises(AbortError):
         async for _chunk in adapter.stream({"messages": [], "signal": signal}):
             pass
+    chunks = [chunk async for chunk in adapter.stream({"messages": []})]
+    assert chunks[1] == {
+        "type": "text-delta",
+        "index": 0,
+        "text": "Default mock response",
+    }
 
 
 @pytest.mark.asyncio

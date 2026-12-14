@@ -1458,6 +1458,58 @@ async def test_cli_headless_script_with_existing_provider(
 
 
 @pytest.mark.asyncio
+async def test_cli_headless_script_skips_when_provider_already_served(
+    tmp_path: Path, capsys, monkeypatch
+) -> None:
+    """--script keeps an already-registered non-mock adapter for its provider."""
+    import json as _json
+
+    script = tmp_path / "t.json"
+    script.write_text(
+        _json.dumps(
+            {
+                "turns": [
+                    [
+                        {"type": "text-delta", "index": 0, "text": "OK"},
+                        {"type": "finish", "reason": {"kind": "stop"}},
+                    ]
+                ]
+            }
+        ),
+        encoding="utf-8",
+    )
+    old_create = create_harness
+    seen: dict[str, Any] = {}
+
+    def create_with_adapter(*args, **kwargs):
+        from magimoire.llm.scripted import ScriptedLlmAdapter, load_script
+
+        adapter = ScriptedLlmAdapter(load_script(script))
+
+        class _AdapterComponent:
+            from typing import ClassVar
+
+            inject: ClassVar[list[str]] = ["llm"]
+
+            def __init__(self, c):
+                c.llm.register_adapter(["scripted"], adapter)
+                seen["adapter"] = adapter
+
+        kwargs["prepare"] = lambda c: c.use(_AdapterComponent)
+        ctx = old_create(*args, **kwargs)
+        seen["ctx"] = ctx
+        return ctx
+
+    monkeypatch.setattr("magimoire.cli.create_harness", create_with_adapter)
+    code = await main_async(
+        ["--storage", str(tmp_path), "headless", "--script", str(script), "x"]
+    )
+    assert code == 0
+    assert "OK" in capsys.readouterr().out
+    assert seen["ctx"].llm.adapter_for("scripted") is seen["adapter"]
+
+
+@pytest.mark.asyncio
 async def test_repl_dispatcher_duplicate_registration_and_dispose(
     tmp_path: Path,
 ) -> None:
@@ -2226,6 +2278,7 @@ async def test_script_mode_with_mock_registers_mock_and_notice(
     ) -> int:
         seen["providers"] = {p["id"] for p in ctx.llm.list_providers()}
         seen["adapters"] = {p["id"] for p in ctx.llm.list_providers()}
+        seen["adapter_type"] = type(ctx.llm.adapter_for("mock")).__name__
         return 0
 
     monkeypatch.setattr("magimoire.cli._run_headless", spy_headless)
@@ -2234,3 +2287,5 @@ async def test_script_mode_with_mock_registers_mock_and_notice(
     assert "forced via --mock/MAGITECH_MOCK" in err
     assert seen["providers"] == {"mock"}
     assert seen["adapters"] == {"mock"}
+    # The scripted adapter wins over the pre-registered mock for its provider.
+    assert seen["adapter_type"] == "ScriptedLlmAdapter"

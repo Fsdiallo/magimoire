@@ -39,9 +39,7 @@ def resolve_image_attachment_access(
     ref: ImageAttachmentRef,
 ) -> ImageAttachmentAccess | None:
     """Resolve current execution-world read-only path for a normalized image ref."""
-    resolver = getattr(attachments, "imageHostPath", None) or getattr(
-        attachments, "image_host_path", None
-    )
+    resolver = getattr(attachments, "image_host_path", None)
     if not callable(resolver):
         return None
     host_path = resolver(ref)

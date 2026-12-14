@@ -947,9 +947,20 @@ async def main_async(argv: list[str] | None = None) -> int:
                     "magi: no LLM provider configured; using offline mock provider",
                     file=sys.stderr,
                 )
-            if script_spec.provider not in {p["id"] for p in ctx.llm.list_providers()}:
+            from magimoire.llm.service import MockLlmAdapter
+
+            existing_adapter = ctx.llm.adapter_for(script_spec.provider)
+            if existing_adapter is None:
                 ctx.llm.register_adapter(
                     [script_spec.provider], ScriptedLlmAdapter(script_spec)
+                )
+            elif isinstance(existing_adapter, MockLlmAdapter):
+                # --mock pre-registers the mock adapter for this provider;
+                # the script must win for its own provider, not be skipped.
+                ctx.llm.register_adapter(
+                    [script_spec.provider],
+                    ScriptedLlmAdapter(script_spec),
+                    replace=True,
                 )
         else:
             if not ctx.llm.list_providers():
