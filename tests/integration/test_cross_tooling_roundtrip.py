@@ -9,6 +9,10 @@ from typing import Any
 import pytest
 from animas import Context
 
+from magimoire.session._projection_cache import (
+    ProjectionCacheConfig,
+    _SessionProjectionCache,
+)
 from magimoire.session.events import KNOWN_SESSION_EVENT_TYPES
 from magimoire.session.format import (
     SessionFormatArtifact,
@@ -18,10 +22,6 @@ from magimoire.session.format import (
 from magimoire.session.persistence_jsonl import (
     JsonlSessionPersistenceService,
     session_dir,
-)
-from magimoire.session.projection_cache import (
-    ProjectionCacheConfig,
-    SessionProjectionCache,
 )
 from magimoire.session.projection_registry import SessionProjectionRegistry
 from magimoire.session.projections import (
@@ -246,7 +246,7 @@ async def test_bidirectional_v4_catalog_team_and_projection_roundtrip(
     )
 
     _, registry, _, service = _setup_service(root)
-    cache = SessionProjectionCache(
+    cache = _SessionProjectionCache(
         registry,
         root,
         ProjectionCacheConfig(write_every_events=200, write_interval_ms=5000),
@@ -273,7 +273,7 @@ async def test_bidirectional_v4_catalog_team_and_projection_roundtrip(
     cache.dispose()
 
     # Reload persisted projection cache from disk with a fresh cache instance.
-    reloaded_cache = SessionProjectionCache(
+    reloaded_cache = _SessionProjectionCache(
         registry,
         root,
         ProjectionCacheConfig(write_every_events=200, write_interval_ms=5000),

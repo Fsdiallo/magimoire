@@ -49,10 +49,10 @@ from magimoire.session.projection_registry import ProjectionSnapshot
 from magimoire.session.store import Session, SessionPreparation, SessionStore
 
 if TYPE_CHECKING:
+    from magimoire.session._projection_cache import _SessionProjectionCache
     from magimoire.session.persistence_jsonl import (
         JsonlSessionPersistence,
     )
-    from magimoire.session.projection_cache import SessionProjectionCache
     from magimoire.session.projection_registry import (
         SessionProjectionRegistry,
     )
@@ -171,20 +171,20 @@ class SessionService(Service):
             )
         return backend
 
-    def _resolve_cache(self) -> SessionProjectionCache | None:
+    def _resolve_cache(self) -> _SessionProjectionCache | None:
         """The projection-cache row's cache, or ``None`` when there is none.
 
         Resolved fresh on every use: the row may land after this
         service constructs. A hollow row carries no cache.
         """
         service = self.ctx.get("sessionProjectionCache", None, strict=False)
-        cache: SessionProjectionCache | None = (
+        cache: _SessionProjectionCache | None = (
             getattr(service, "cache", None) if service is not None else None
         )
         return cache
 
     @property
-    def projection_cache(self) -> SessionProjectionCache | None:
+    def projection_cache(self) -> _SessionProjectionCache | None:
         """The persisted projection cache, or ``None`` for a memory-only service."""
         return self._resolve_cache()
 
@@ -404,7 +404,6 @@ class SessionService(Service):
             handle.header,
             handle.inherited_event_count,
             event_state,
-            projections=list(self._store.message_projections),
         )
         handle.close()
         return session

@@ -324,7 +324,7 @@ class _DirtyState:
     timer: threading.Timer | None = None
 
 
-class SessionProjectionCache:
+class _SessionProjectionCache:
     """The persisted projection cache for one persistence root.
 
     Opens the ``session_projcache`` domain at construction: every stored
@@ -739,7 +739,7 @@ class SessionProjectionCacheService(Service):
         super().__init__(ctx, "sessionProjectionCache")
         cfg = config or {}
         root = cfg.get("root") or None
-        self._cache: SessionProjectionCache | None = None
+        self._cache: _SessionProjectionCache | None = None
         if root is not None:
             sessions = ctx.get("sessions", None, strict=False)
             if sessions is None:
@@ -751,7 +751,7 @@ class SessionProjectionCacheService(Service):
                 raise RuntimeError(
                     "session-projection-cache requires the sessionProjections service"
                 )
-            cache = SessionProjectionCache(
+            cache = _SessionProjectionCache(
                 registry,
                 Path(root),
                 ProjectionCacheConfig(
@@ -767,7 +767,7 @@ class SessionProjectionCacheService(Service):
         ctx.effect(lambda: self.dispose)
 
     @property
-    def cache(self) -> SessionProjectionCache | None:
+    def cache(self) -> _SessionProjectionCache | None:
         """The owned cache, or ``None`` when the row is hollow."""
         return self._cache
 

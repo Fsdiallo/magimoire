@@ -4,7 +4,6 @@ import pytest
 
 from magimoire.session.events import SessionEvent
 from magimoire.session.surface import (
-    MessageProjection,
     SurfaceError,
     SurfaceManager,
     derive_event_message,
@@ -307,23 +306,21 @@ def test_fold_unknown_non_ignorable_with_surface_op_raises() -> None:
         fold_surface(events)
 
 
-class _ImageOffloadProjection(MessageProjection):
-    """Test projection interpreting image/offload decisions."""
-
-    type = "image/offload"
-
-    def project(self, event: SessionEvent, context: object) -> dict[int, dict]:
-        return {0: {"role": "user", "content": "image offloaded"}}
-
-
-def test_fold_image_offload_requires_projection() -> None:
-    """Verifies image/offload throws without a registered message projection."""
-    event = _event(0, "image/offload", {"seq": 0})
-    with pytest.raises(SurfaceError, match="requires a message projection"):
-        fold_surface([event])
-    result = fold_surface([event], projections=[_ImageOffloadProjection()])
-    assert result.nodes == []
-    assert result.projected_messages[0]["content"] == "image offloaded"
+def test_fold_image_offload_projects_message() -> None:
+    """Verifies image/offload folds internally: target gains offloaded marks."""
+    source = _event(
+        0,
+        "user/message",
+        {
+            "role": "user",
+            "content": [{"type": "image", "attachment": {"ref": "i"}}],
+        },
+        surface_op="append",
+    )
+    event = _event(1, "image/offload", {"targets": [{"seq": 0, "imageIndexes": [0]}]})
+    result = fold_surface([source, event])
+    assert result.nodes == [0]
+    assert result.projected_messages[0]["content"][0]["offloaded"] is True
 
 
 def _developer(
@@ -608,30 +605,22 @@ def test_surface_manager_validate_next_is_atomic() -> None:
     assert manager.content_generation == 1
 
 
-def test_surface_manager_projection_removal_invalidates() -> None:
-    """Verifies removing a used projection refuses further derivation."""
-    projections: list = [_ImageOffloadProjection()]
-    log = [_event(0, "image/offload", {"seq": 0})]
-    manager = SurfaceManager(log, projections)
-    manager.validate_next(_event(1, "turn/start", {"turn": 1}))
-    # The projection was used by the fold of seq 0; removing it invalidates.
-    projections.clear()
-    with pytest.raises(SurfaceError, match="was removed or replaced"):
-        _ = manager.nodes
-    with pytest.raises(SurfaceError, match="was removed or replaced"):
-        manager.validate_next(_event(1, "turn/start", {"turn": 1}))
-
-
-def test_surface_manager_derives_with_projections() -> None:
-    """Verifies derive_event_message applies committed projections."""
-    projections: list = [_ImageOffloadProjection()]
-    log = [_event(0, "image/offload", {"seq": 0}), _user(1)]
-    manager = SurfaceManager(log, projections)
-    assert manager.derive_event_message(log[0]) == {
-        "role": "user",
-        "content": "image offloaded",
-    }
-    assert manager.derive_event_message(log[1])["role"] == "user"
+def test_surface_manager_derives_offloaded_message() -> None:
+    """Verifies derive_event_message applies committed image offloads."""
+    source = _event(
+        0,
+        "user/message",
+        {
+            "role": "user",
+            "content": [{"type": "image", "attachment": {"ref": "i"}}],
+        },
+        surface_op="append",
+    )
+    offload = _event(1, "image/offload", {"targets": [{"seq": 0, "imageIndexes": [0]}]})
+    log = [source, offload, _user(2)]
+    manager = SurfaceManager(log)
+    assert manager.derive_event_message(source)["content"][0]["offloaded"] is True
+    assert manager.derive_event_message(log[2])["role"] == "user"
 
 
 def test_validate_tool_addition_requires_tool_name() -> None:

@@ -10,6 +10,9 @@ from typing import Any
 import pytest
 from animas import Context
 
+from magimoire.session._projection_cache import (
+    SessionProjectionCacheService,
+)
 from magimoire.session.events import (
     KNOWN_SESSION_EVENT_TYPES,
     SURFACE_EVENT_TYPES,
@@ -29,9 +32,6 @@ from magimoire.session.messages import (
 from magimoire.session.persistence import SessionPersistenceNotFoundError
 from magimoire.session.persistence_jsonl import (
     JsonlSessionPersistenceService,
-)
-from magimoire.session.projection_cache import (
-    SessionProjectionCacheService,
 )
 from magimoire.session.projection_registry import SessionProjectionRegistry
 from magimoire.session.service import SessionService
@@ -1335,15 +1335,6 @@ def _minimal_payload(type: str) -> dict:
     return {}
 
 
-class _ImageOffloadProjection:
-    """Test projection interpreting image/offload decisions."""
-
-    type = "image/offload"
-
-    def project(self, event: SessionEvent, context: object) -> dict:
-        return {event.seq: {"role": "user", "content": "offloaded"}}
-
-
 def _v4_row(type: str, seq: int, data: dict | None = None, **extra: object) -> str:
     row: dict = {"type": type, "seq": seq, "time": 100000 + seq, "data": data or {}}
     row.update(extra)
@@ -1375,21 +1366,39 @@ async def test_session_appends_all_64_types_and_replays_in_order(
             "max_title_bytes": 80,
         },
     )
-    # Reloading a log holding image/offload needs its projection supplied.
-    service.store.register_message_projection(_ImageOffloadProjection())  # type: ignore[arg-type]
     session = service.create("all64")
     types = sorted(KNOWN_SESSION_EVENT_TYPES)
     assert len(types) == 67
-    for seq, type in enumerate(types):
+    # image/offload folds over an existing user/message node, so it is
+    # appended last (after the loop) with a valid target instead of in
+    # sorted position where no eligible node exists yet.
+    user_seq = -1
+    for type in types:
+        if type == "image/offload":
+            continue
+        payload = _minimal_payload(type)
+        if type == "user/message":
+            payload["content"] = [
+                {"type": "text", "text": "x"},
+                {"type": "image", "attachment": {"ref": "img"}},
+            ]
         event = service.log_event(
             session,
             type,  # type: ignore[arg-type]
-            _minimal_payload(type),
+            payload,
             surface_op="append" if type in SURFACE_EVENT_TYPES else None,
         )
-        assert event.seq == seq
+        if type == "user/message":
+            user_seq = event.seq
         assert event.type == type
-    assert [event.type for event in session.events] == types
+    offload = service.log_event(
+        session,
+        "image/offload",
+        {"targets": [{"seq": user_seq, "imageIndexes": [0]}]},
+    )
+    assert offload.seq == 66
+    expected_types = [t for t in types if t != "image/offload"] + ["image/offload"]
+    assert [event.type for event in session.events] == expected_types
     assert [event.seq for event in session.events] == list(range(67))
     await service.flush(session)
     # The canonical user/message is title-eligible, so the title service
@@ -1401,10 +1410,12 @@ async def test_session_appends_all_64_types_and_replays_in_order(
     ctx2 = Context()
     JsonlSessionPersistenceService(ctx2, {"root": tmp_path})
     service2 = SessionService(ctx2, {"base_storage_dir": tmp_path})
-    service2.store.register_message_projection(_ImageOffloadProjection())  # type: ignore[arg-type]
     reloaded = service2.load("all64")
     assert reloaded is not None
-    assert [event.type for event in reloaded.events] == [*types, "session/title"]
+    assert [event.type for event in reloaded.events] == [
+        *expected_types,
+        "session/title",
+    ]
     assert [event.seq for event in reloaded.events] == list(range(68))
     fallback = reloaded.events[67]
     assert fallback.payload["title"] == "x"
@@ -2145,34 +2156,6 @@ def test_store_append_reentrancy_guard() -> None:
     assert "cannot reenter" in str(errors[0])
     # The outer event still committed.
     assert len(session.events) == 1
-
-
-def test_store_register_message_projection() -> None:
-    """Verifies one projection per event type and that disposing it makes
-    sessions that used it refuse further derivation."""
-
-    class OffloadProjection:
-        type = "image/offload"
-
-        def project(self, event: SessionEvent, context: object) -> dict:
-            return {0: {"role": "user", "content": "offloaded"}}
-
-    store = SessionStore()
-    projection = OffloadProjection()
-    disposer = store.register_message_projection(projection)  # type: ignore[arg-type]
-    assert store.message_projections == [projection]
-    with pytest.raises(ValueError, match="already registered"):
-        store.register_message_projection(projection)  # type: ignore[arg-type]
-    session = store.create("projected")
-    session.append("image/offload", {"seq": 0})
-    assert session.events[0].type == "image/offload"
-    disposer()
-    assert store.message_projections == []
-    disposer()
-    with pytest.raises(SurfaceError, match="was removed or replaced"):
-        session.surface_nodes()
-    with pytest.raises(SurfaceError, match="was removed or replaced"):
-        session.append("turn/start", {"turn": 1})
 
 
 async def test_store_flush() -> None:

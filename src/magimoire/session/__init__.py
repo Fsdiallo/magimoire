@@ -1,7 +1,15 @@
+from magimoire.session._projection_cache import (
+    ProjectionCacheConfig,
+    SessionProjectionCacheService,
+    current_lifecycle_matches,
+    identity_matches,
+    identity_of,
+    lifecycle_identity_of,
+    predecessor_identity_matches,
+)
 from magimoire.session.events import (
     CORE_EVENT_TYPES,
     KNOWN_SESSION_EVENT_TYPES,
-    MESSAGE_PROJECTION_EVENT_TYPES,
     OWNER_EVENT_TYPES,
     SURFACE_EVENT_TYPES,
     EventType,
@@ -38,16 +46,6 @@ from magimoire.session.persistence_jsonl import (
     JsonlSessionPersistence,
     JsonlSessionPersistenceService,
 )
-from magimoire.session.projection_cache import (
-    ProjectionCacheConfig,
-    SessionProjectionCache,
-    SessionProjectionCacheService,
-    current_lifecycle_matches,
-    identity_matches,
-    identity_of,
-    lifecycle_identity_of,
-    predecessor_identity_matches,
-)
 from magimoire.session.projection_registry import (
     CheckpointRow,
     ProjectionDefinition,
@@ -64,6 +62,10 @@ from magimoire.session.projections import (
     TITLE_PROJECTION,
     TURN_OUTLINE_PROJECTION,
     WORKING_DIRECTORY_PROJECTION,
+    clean_title_text,
+    collect_title_messages,
+    eligible_title_message,
+    fold_session_title,
 )
 from magimoire.session.repair import (
     TOOL_NOT_STARTED,
@@ -83,7 +85,6 @@ from magimoire.session.store import (
     plugin_record_of,
 )
 from magimoire.session.surface import (
-    MessageProjection,
     SurfaceError,
     SurfaceFoldResult,
     SurfaceManager,
@@ -97,11 +98,7 @@ from magimoire.session.title import (
     TitleProvider,
     TitleProviderRequest,
     TitleProviderResult,
-    clean_title_text,
-    collect_title_messages,
-    eligible_title_message,
     fallback_session_title,
-    fold_session_title,
     normalize_session_title,
     resolve_title_config,
     truncate_title_utf8,
@@ -120,7 +117,6 @@ __all__ = [
     "CORE_EVENT_TYPES",
     "CURRENT_FORMAT_VERSION",
     "KNOWN_SESSION_EVENT_TYPES",
-    "MESSAGE_PROJECTION_EVENT_TYPES",
     "OWNER_EVENT_TYPES",
     "SESSION_FORMAT_CATALOG",
     "SESSION_STATS_PROJECTION",
@@ -139,7 +135,6 @@ __all__ = [
     "JsonlSessionHandle",
     "JsonlSessionPersistence",
     "JsonlSessionPersistenceService",
-    "MessageProjection",
     "PluginRecord",
     "ProjectionCacheConfig",
     "ProjectionDefinition",
@@ -162,7 +157,6 @@ __all__ = [
     "SessionPersistenceNotFoundError",
     "SessionPersistenceSnapshot",
     "SessionPreparation",
-    "SessionProjectionCache",
     "SessionProjectionCacheService",
     "SessionProjectionRegistry",
     "SessionReadOnlyError",

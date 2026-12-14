@@ -11,11 +11,10 @@ operation nor source seqs.
 from __future__ import annotations
 
 from dataclasses import dataclass, field
-from typing import Any, Protocol, TypeGuard
+from typing import Any, TypeGuard
 
 from magimoire.session.events import (
     KNOWN_SESSION_EVENT_TYPES,
-    MESSAGE_PROJECTION_EVENT_TYPES,
     SURFACE_EVENT_TYPES,
     SessionEvent,
 )
@@ -27,19 +26,9 @@ class SurfaceError(ValueError):
     """A session event violates the surface contract or payload rules."""
 
 
-class MessageProjection(Protocol):
-    """Pure interpretation of one plugin-owned event that changes messages."""
-
-    type: str
-
-    def project(
-        self, event: SessionEvent, context: MessageProjectionContext
-    ) -> dict[int, dict[str, Any]]: ...
-
-
 @dataclass
-class MessageProjectionContext:
-    """Read-only history immediately before a message-projection event."""
+class _FoldContext:
+    """Read-only history immediately before an ``image/offload`` event."""
 
     nodes: list[int]
     events: list[SessionEvent]
@@ -574,7 +563,6 @@ class _FoldState:
     replace_generation: int = 0
     content_generation: int = 0
     projected_messages: dict[int, dict[str, Any]] = field(default_factory=dict)
-    projections: set[Any] = field(default_factory=set)
 
 
 @dataclass
@@ -586,7 +574,6 @@ class _Plan:
     start_idx: int = 0
     end_idx: int = 0
     shadowed_seqs: list[int] = field(default_factory=list)
-    projection: Any = None
     messages: dict[int, dict[str, Any]] = field(default_factory=dict)
 
 
@@ -668,13 +655,116 @@ def _assert_system_head_rewrite(
         )
 
 
+def _is_safe_image_index(value: Any) -> bool:
+    return (
+        isinstance(value, int)
+        and not isinstance(value, bool)
+        and value >= 0
+        and value <= 2**53 - 1
+    )
+
+
+def offload_message_images(
+    message: dict[str, Any], indexes: list[int]
+) -> dict[str, Any]:
+    """Mark selected image occurrences as offloaded without changing identity."""
+    content = message.get("content")
+    if not isinstance(content, list):
+        raise TypeError("image/offload: message.content must be an array")
+    image_index = 0
+    selected = 0
+    rewritten: list[Any] | None = None
+    for position, block in enumerate(content):
+        projected = block
+        if isinstance(block, dict) and block.get("type") == "image":
+            if selected < len(indexes) and image_index == indexes[selected]:
+                if block.get("offloaded") is True:
+                    raise ValueError(
+                        f"image/offload: image index {image_index} is already offloaded"
+                    )
+                projected = {**block, "offloaded": True}
+                selected += 1
+            image_index += 1
+        if projected is not block:
+            if rewritten is None:
+                rewritten = list(content[:position])
+            rewritten.append(projected)
+        elif rewritten is not None:
+            rewritten.append(block)
+    if selected != len(indexes):
+        raise ValueError(
+            f"image/offload: image index {indexes[selected] if selected < len(indexes) else '?'} does not exist"
+        )
+    return {**message, "content": content if rewritten is None else rewritten}
+
+
+def _project_image_offload(
+    event: SessionEvent, context: _FoldContext
+) -> dict[int, dict[str, Any]]:
+    """Interpret one durable ``image/offload`` decision over the fold state."""
+    data = event.payload
+    if (
+        not isinstance(data, dict)
+        or set(data) != {"targets"}
+        or not isinstance(data["targets"], list)
+        or not data["targets"]
+    ):
+        raise ValueError("image/offload: data must contain a nonempty targets array")
+    nodes = set(context.nodes)
+    messages: dict[int, dict[str, Any]] = {}
+    for target in data["targets"]:
+        if (
+            not isinstance(target, dict)
+            or set(target) != {"seq", "imageIndexes"}
+            or not _is_safe_image_index(target["seq"])
+            or not isinstance(target["imageIndexes"], list)
+            or not target["imageIndexes"]
+        ):
+            raise ValueError(
+                "image/offload: each target must contain a seq and nonempty imageIndexes"
+            )
+        seq = target["seq"]
+        if seq in messages:
+            raise ValueError(f"image/offload: duplicate target seq {seq}")
+        if seq not in nodes:
+            raise ValueError(
+                f"image/offload: target seq {seq} is not a current surface node"
+            )
+        offset = seq - context.base_seq
+        if offset < 0 or offset >= len(context.events):
+            raise ValueError(
+                f"image/offload: target seq {seq} is outside the projection window"
+            )
+        source = context.events[offset]
+        if source.type not in ("user/message", "tool/result"):
+            raise ValueError(
+                f"image/offload: target seq {seq} must be user/message or tool/result"
+            )
+        previous = -1
+        for index in target["imageIndexes"]:
+            if not _is_safe_image_index(index) or index <= previous:
+                raise ValueError(
+                    "image/offload: imageIndexes must be strictly increasing non-negative safe integers"
+                )
+            previous = index
+        message = context.messages.get(seq)
+        if message is None:
+            payload = source.payload
+            message = (
+                payload if source.type == "user/message" else payload.get("message")
+            )
+        if not isinstance(message, dict):
+            raise TypeError(f"image/offload: target seq {seq} has no message")
+        messages[seq] = offload_message_images(message, target["imageIndexes"])
+    return messages
+
+
 def _plan_surface_event(
     state: _FoldState,
     event: SessionEvent,
     expected_seq: int,
     events: list[SessionEvent],
     base_seq: int,
-    projections: list[MessageProjection],
 ) -> _Plan | None:
     if event.seq != expected_seq:
         raise SurfaceError(
@@ -682,11 +772,10 @@ def _plan_surface_event(
         )
     operation = validate_surface_metadata(event)
     _assert_developer_header(event, events, base_seq)
-    projection = next((item for item in projections if item.type == event.type), None)
-    if projection is not None:
-        messages = projection.project(
+    if event.type == "image/offload":
+        messages = _project_image_offload(
             event,
-            MessageProjectionContext(
+            _FoldContext(
                 nodes=list(state.nodes),
                 events=list(events),
                 base_seq=base_seq,
@@ -696,13 +785,7 @@ def _plan_surface_event(
         return _Plan(
             kind="project",
             seq=event.seq,
-            projection=projection,
             messages=dict(messages),
-        )
-    if event.type in MESSAGE_PROJECTION_EVENT_TYPES:
-        raise SurfaceError(
-            f'session event "{event.type}" requires a message projection; load '
-            "its owning plugin or supply its projection definition"
         )
     if operation is None:
         return None
@@ -737,7 +820,6 @@ def _apply_plan(state: _FoldState, plan: _Plan | None) -> SurfaceFoldReplacement
         # exactly append / replace / project, and the elif chain above
         # already excluded the first two, so this condition is always true.
         state.projected_messages.update(plan.messages)
-        state.projections.add(plan.projection)
         state.content_generation += 1
     if plan.kind != "replace":
         return None
@@ -746,17 +828,12 @@ def _apply_plan(state: _FoldState, plan: _Plan | None) -> SurfaceFoldReplacement
     )
 
 
-def fold_surface(
-    events: list[SessionEvent],
-    projections: list[MessageProjection] | None = None,
-) -> SurfaceFoldResult:
+def fold_surface(events: list[SessionEvent]) -> SurfaceFoldResult:
     """Replay a complete session log through the canonical surface fold."""
     state = _FoldState()
     replacements: list[SurfaceFoldReplacement] = []
     for index, event in enumerate(events):
-        plan = _plan_surface_event(
-            state, event, index, events, 0, list(projections or [])
-        )
+        plan = _plan_surface_event(state, event, index, events, 0)
         replacement = _apply_plan(state, plan)
         if replacement is not None:
             replacements.append(replacement)
@@ -773,23 +850,16 @@ class SurfaceManager:
     def __init__(
         self,
         log: list[SessionEvent],
-        projections: list[MessageProjection] | None = None,
         base_seq: int = 0,
     ) -> None:
         self._log = log
         self._base_seq = base_seq
-        # Held by reference, not copied: removing a definition from the
-        # store's live list must invalidate sessions that used it.
-        self._projections: list[MessageProjection] = (
-            projections if projections is not None else []
-        )
         self._state = _FoldState()
         self._last_processed_seq = base_seq - 1
         self._pending: tuple[SessionEvent, int, _Plan | None] | None = None
 
     def validate_next(self, event: SessionEvent) -> None:
         """Validate the next candidate without mutating the committed surface."""
-        self._assert_projections()
         if self._last_processed_seq < self._base_seq + len(self._log) - 1:
             self._process_delta()
         expected_seq = self._base_seq + len(self._log)
@@ -799,33 +869,28 @@ class SurfaceManager:
             expected_seq,
             self._log,
             self._base_seq,
-            self._projections,
         )
         self._pending = (event, expected_seq, plan)
 
     @property
     def replace_generation(self) -> int:
-        self._assert_projections()
         if self._last_processed_seq < self._base_seq + len(self._log) - 1:
             self._process_delta()
         return self._state.replace_generation
 
     @property
     def content_generation(self) -> int:
-        self._assert_projections()
         if self._last_processed_seq < self._base_seq + len(self._log) - 1:
             self._process_delta()
         return self._state.content_generation
 
     @property
     def nodes(self) -> list[int]:
-        self._assert_projections()
         if self._last_processed_seq < self._base_seq + len(self._log) - 1:
             self._process_delta()
         return list(self._state.nodes)
 
     def derive_event_message(self, event: SessionEvent) -> dict[str, Any] | None:
-        self._assert_projections()
         if self._last_processed_seq < self._base_seq + len(self._log) - 1:
             self._process_delta()
         return derive_event_message(event, self._state.projected_messages)
@@ -846,26 +911,9 @@ class SurfaceManager:
                     seq,
                     self._log,
                     self._base_seq,
-                    self._projections,
                 )
                 _apply_plan(self._state, plan)
             if pending is not None and pending[1] <= seq:
                 self._pending = None
             self._last_processed_seq = seq
             seq += 1
-
-    def _assert_projections(self) -> None:
-        pending = self._pending
-        required = set(self._state.projections)
-        if (
-            pending is not None
-            and pending[2] is not None
-            and pending[2].kind == "project"
-        ):
-            required.add(pending[2].projection)
-        for projection in required:
-            if projection not in self._projections:
-                raise SurfaceError(
-                    f'session message projection "{projection.type}" was removed '
-                    "or replaced; restore the session with its owning plugin"
-                )

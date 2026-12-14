@@ -31,9 +31,9 @@ a known type; new summaries are written as `compaction/summary`.
 Only five types are surface-eligible: `system/message`, `developer/message`,
 `user/message`, `assistant/message`, and `tool/result`. A surface event carries
 an `append` or `replace` operation and, for a replace, `source_event_seqs`
-referencing earlier events. Non-surface events carry neither. `image/offload` is
-a message-projection type: it affects the model-visible output only when a
-matching `MessageProjection` is registered.
+referencing earlier events. Non-surface events carry neither. `image/offload`
+folds internally: it rewrites the targeted user/tool messages with
+`offloaded` marks on their image blocks.
 
 `derive_messages()` folds the surface in order into detached message copies.
 A `user/message` surface `replace` over a range collapses that range into one

@@ -116,9 +116,6 @@ SURFACE_EVENT_TYPES: frozenset[str] = frozenset(
 )
 """Event types that may carry a surface operation (5)."""
 
-MESSAGE_PROJECTION_EVENT_TYPES: frozenset[str] = frozenset(["image/offload"])
-"""Event types whose model-visible effects require a registered projection."""
-
 _PLUGIN_RECORD_PATTERN = re.compile(
     r"^plugin:[a-z0-9][a-z0-9._-]*(/[a-z0-9][a-z0-9._-]*)*$"
 )

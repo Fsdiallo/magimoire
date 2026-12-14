@@ -23,11 +23,11 @@ from magimoire.llm.service import LLMService
 from magimoire.permission.service import PermissionPresetService
 from magimoire.profiles import launcher
 from magimoire.schedule.engine import ScheduleService
+from magimoire.session._projection_cache import (
+    SessionProjectionCacheService,
+)
 from magimoire.session.persistence_jsonl import (
     JsonlSessionPersistenceService,
-)
-from magimoire.session.projection_cache import (
-    SessionProjectionCacheService,
 )
 from magimoire.session.projection_registry import SessionProjectionRegistry
 from magimoire.session.service import SessionService
@@ -360,7 +360,7 @@ EXPECTED_ROWS = [
     },
     {
         "id": "session-projection-cache",
-        "name": "magimoire.session.projection_cache:SessionProjectionCacheService",
+        "name": "magimoire.session._projection_cache:SessionProjectionCacheService",
         "config": {
             "root": "${MAGITECH_SESSIONS_DIR}",
             "write_every_events": 200,
@@ -590,7 +590,7 @@ def test_bundle_slots_are_row_services() -> None:
     assert cache.active is False
     assert ctx.sessions.projection_cache is None
     assert not ctx.llm.list_providers()
-    assert ctx.sessionProjections.summary_keys() == frozenset(
+    assert ctx.sessionProjections._summary_keys() == frozenset(
         {"title", "workingDirectory", "tokenUsage", "inbox", "modelSelection"}
     )
 

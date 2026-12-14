@@ -22,9 +22,7 @@ of throwing.
 from __future__ import annotations
 
 import asyncio
-import copy
 import logging
-import re
 import threading
 from collections.abc import Awaitable, Callable, Coroutine
 from dataclasses import dataclass, field
@@ -36,6 +34,16 @@ from magimoire.agent.cancellation import AbortSignal
 from magimoire.llm.call_config import is_agent_loop_request
 from magimoire.session.events import SessionEvent
 from magimoire.session.projection_registry import ProjectionHandle
+from magimoire.session.projections import (
+    TITLE_INPUT_PROJECTION,
+    TITLE_PROJECTION,
+    _sanitize_lone_surrogates,
+    clean_title_text,
+    collect_title_messages,
+    eligible_title_message,
+    fold_session_title,
+    title_snapshot_from_event,
+)
 from magimoire.session.store import Session, SessionStore
 
 logger = logging.getLogger("harness.session.title")
@@ -54,34 +62,6 @@ class SessionTitleInvalidError(ValueError):
 # ---------------------------------------------------------------------------
 # Title-text normalization (escape sequences, controls, UTF-8 byte budget).
 # ---------------------------------------------------------------------------
-
-_OSC_SEQUENCE = re.compile(
-    r"(?:\x1b\]|\x9d)(?:(?!\x07|\x1b\\)[\s\S])*(?:\x07|\x1b\\|\Z)"
-)
-_CSI_SEQUENCE = re.compile(r"(?:\x1b\[|\x9b)[0-?]*[ -/]*[@-~]")
-_ESC_SEQUENCE = re.compile(r"\x1b[@-_]")
-_CONTROL_CHARACTER = re.compile(r"[\x00-\x08\x0b\x0c\x0e-\x1f\x7f-\x9f]")
-_DIRECTIONAL_CONTROL = re.compile(
-    r"[\u200b\u200e\u200f\u202a-\u202e\u2060-\u2064\u2066-\u206f\ufeff]"
-)
-_LONE_SURROGATE = re.compile(r"[\ud800-\udfff]")
-_WHITESPACE_RUN = re.compile(r"\s+")
-
-
-def _sanitize_lone_surrogates(text: str) -> str:
-    """Replace unpaired UTF-16 surrogates with U+FFFD for UTF-8 safety."""
-    return _LONE_SURROGATE.sub("\ufffd", text)
-
-
-def clean_title_text(text: str) -> str:
-    """Strip escape sequences and controls; collapse whitespace runs; trim."""
-    cleaned = _sanitize_lone_surrogates(text)
-    cleaned = _OSC_SEQUENCE.sub("", cleaned)
-    cleaned = _CSI_SEQUENCE.sub("", cleaned)
-    cleaned = _ESC_SEQUENCE.sub("", cleaned)
-    cleaned = _CONTROL_CHARACTER.sub("", cleaned)
-    cleaned = _DIRECTIONAL_CONTROL.sub("", cleaned)
-    return _WHITESPACE_RUN.sub(" ", cleaned).strip()
 
 
 def truncate_title_utf8(text: str, max_bytes: int) -> str:
@@ -115,34 +95,6 @@ def fallback_session_title(text: str, max_words: int, max_bytes: int) -> str:
         raise ValueError("session-title: max_words must be a positive integer")
     words = [word for word in clean_title_text(text).split(" ") if word][:max_words]
     return truncate_title_utf8(" ".join(words), max_bytes).rstrip()
-
-
-def eligible_title_message(event: SessionEvent) -> dict[str, Any] | None:
-    """The eligible human message of one event, or ``None``.
-
-    Eligible iff the event is a ``user/message`` whose source kind is
-    ``"user"`` and whose joined text blocks clean to non-empty. The
-    value carries the raw joined block text; cleaning is only the
-    emptiness test.
-    """
-    if event.type != "user/message":
-        return None
-    source = event.payload.get("source")
-    if not isinstance(source, dict) or source.get("kind") != "user":
-        return None
-    content = event.payload.get("content")
-    if not isinstance(content, list):
-        return None
-    text = "\n".join(
-        block["text"]
-        for block in content
-        if isinstance(block, dict)
-        and block.get("type") == "text"
-        and isinstance(block.get("text"), str)
-    )
-    if clean_title_text(text) == "":
-        return None
-    return {"seq": event.seq, "text": text}
 
 
 # ---------------------------------------------------------------------------
@@ -189,66 +141,6 @@ def resolve_title_config(config: dict[str, Any] | None) -> TitleConfig:
         fallback_max_bytes=fallback_max_bytes,
         max_title_bytes=max_title_bytes,
     )
-
-
-# ---------------------------------------------------------------------------
-# Fold helpers: the log is the title source of truth.
-# ---------------------------------------------------------------------------
-
-
-def title_snapshot_from_event(event: SessionEvent) -> dict[str, Any] | None:
-    """The snapshot for one ``session/title`` event, or ``None``.
-
-    Returns ``None`` for an event of another type, or one carrying no
-    string title. A non-dict source or a non-list ``messageSeqs`` degrades
-    to an empty source / empty seqs rather than failing the fold.
-    """
-    if event.type != "session/title":
-        return None
-    title = event.payload.get("title")
-    if not isinstance(title, str):
-        return None
-    message_seqs = event.payload.get("messageSeqs")
-    source = event.payload.get("source")
-    return {
-        "title": title,
-        "messageSeqs": list(message_seqs) if isinstance(message_seqs, list) else [],
-        "source": copy.deepcopy(source) if isinstance(source, dict) else {},
-        "eventSeq": event.seq,
-        "updatedAt": int(event.timestamp * 1000),
-    }
-
-
-def fold_session_title(events: list[SessionEvent]) -> dict[str, Any] | None:
-    """Latest folded title snapshot over a log, or ``None`` before any title.
-
-    Latest-wins by log order: the last ``session/title`` event carrying a
-    string title wins.
-    """
-    for event in reversed(events):
-        snapshot = title_snapshot_from_event(event)
-        if snapshot is not None:
-            return snapshot
-    return None
-
-
-def collect_title_messages(
-    events: list[SessionEvent], through_seq: int | None = None
-) -> list[dict[str, Any]]:
-    """Eligible human messages in seq order, bounded at ``through_seq``.
-
-    The full eligible prefix is only materialized for one provider
-    generation, so it is scanned from the log at execution time rather
-    than retained by the ``titleInput`` projection.
-    """
-    messages: list[dict[str, Any]] = []
-    for event in events:
-        if through_seq is not None and event.seq > through_seq:
-            break
-        message = eligible_title_message(event)
-        if message is not None:
-            messages.append(message)
-    return messages
 
 
 def _route_from_header(header: Any) -> dict[str, str] | None:
@@ -455,15 +347,6 @@ class SessionTitleService(Service):
         registry = ctx.get("sessionProjections", None, strict=False)
         if registry is None:
             raise RuntimeError("session-title requires the sessionProjections service")
-        # The definitions live in the projections module, which imports
-        # the eligibility helper defined here; a top-level import would
-        # be circular, so they are imported once the service is being
-        # built (both modules are loaded by then).
-        from magimoire.session.projections import (
-            TITLE_INPUT_PROJECTION,
-            TITLE_PROJECTION,
-        )
-
         self._title_handle: ProjectionHandle[str | None] = registry.register(
             TITLE_PROJECTION
         )

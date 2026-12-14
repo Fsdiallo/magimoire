@@ -256,7 +256,7 @@ def test_golden_log_restore_agrees_with_pure_fold() -> None:
     assert restored.checkpoint["title"] == {"ver": 1, "seq": 9, "val": "Hello world"}
     assert restored.checkpoint["titleInput"]["ver"] == 3
     assert restored.checkpoint["sessionStats"]["seq"] == 9
-    assert registry.summary_keys() == frozenset({"title", "workingDirectory"})
+    assert registry._summary_keys() == frozenset({"title", "workingDirectory"})
 
 
 def test_golden_log_live_drive() -> None:
@@ -277,7 +277,7 @@ def test_golden_log_live_drive() -> None:
         ],
         "workingDirectory": "/tmp/proj",
     }
-    assert registry.cached_snapshot(session) == snapshot
+    assert registry._cached_snapshot(session) == snapshot
 
 
 # ---------------------------------------------------------------------------
@@ -1444,7 +1444,7 @@ def test_rows_wire_the_five_units() -> None:
     ctx = create_harness()
     service = ctx.sessions
     registry = ctx.sessionProjections
-    assert registry.summary_keys() == frozenset(
+    assert registry._summary_keys() == frozenset(
         {"title", "tokenUsage", "workingDirectory", "inbox", "modelSelection"}
     )
     session = service.create("svc-1")

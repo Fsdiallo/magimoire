@@ -17,15 +17,15 @@ from animas.profile_yaml import dump_yaml, load_yaml
 import magimoire
 from magimoire import check_bundle_entries, create_harness
 from magimoire.session import service as service_module
+from magimoire.session._projection_cache import (
+    ProjectionCacheConfig,
+    SessionProjectionCacheService,
+    _SessionProjectionCache,
+)
 from magimoire.session.events import EventType
 from magimoire.session.persistence_jsonl import (
     JsonlSessionPersistence,
     JsonlSessionPersistenceService,
-)
-from magimoire.session.projection_cache import (
-    ProjectionCacheConfig,
-    SessionProjectionCache,
-    SessionProjectionCacheService,
 )
 from magimoire.session.projection_registry import SessionProjectionRegistry
 from magimoire.session.service import SessionService
@@ -51,7 +51,7 @@ def test_service_constructs_neither_persistence_nor_cache() -> None:
     for construction in (
         "JsonlSessionPersistence(",
         "JsonlLiveTracker(",
-        "SessionProjectionCache(",
+        "_SessionProjectionCache(",
         "ProjectionCacheConfig(",
     ):
         assert construction not in source
@@ -176,7 +176,7 @@ async def test_flush_log_for_cache_fails_loud_without_persistence(
     registry = SessionProjectionRegistry(ctx)
     service = SessionService(ctx)
     session = service.create("k4-flush-log")
-    cache = SessionProjectionCache(
+    cache = _SessionProjectionCache(
         registry,
         tmp_path,
         ProjectionCacheConfig(write_every_events=200, write_interval_ms=5000),

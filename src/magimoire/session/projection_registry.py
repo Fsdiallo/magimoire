@@ -223,7 +223,7 @@ class SessionProjectionRegistry(Service):
         if registration.refs == 0:
             self._summary_key_set = None
 
-    def on_changed(
+    def _on_changed(
         self, listener: Callable[[Session, str, Any, int], None]
     ) -> Callable[[], None]:
         """Subscribe to the change feed; returns its disposer.
@@ -240,7 +240,7 @@ class SessionProjectionRegistry(Service):
 
         return disposer
 
-    def on_event_changed(
+    def _on_event_changed(
         self, listener: Callable[[Session, list[dict[str, Any]], int], None]
     ) -> Callable[[], None]:
         """Subscribe to per-event batched change feeds; returns an idempotent disposer."""
@@ -287,7 +287,7 @@ class SessionProjectionRegistry(Service):
             values[definition.key] = self._view_cell(registration, cell)
         return ProjectionSnapshot(as_of_seq=session.seq - 1, values=values)
 
-    def cached_snapshot(
+    def _cached_snapshot(
         self,
         session: Session,
         keys: list[str] | set[str] | frozenset[str] | None = None,
@@ -317,7 +317,7 @@ class SessionProjectionRegistry(Service):
             return None
         return ProjectionSnapshot(as_of_seq=as_of_seq, values=values)
 
-    def summary_keys(self) -> frozenset[str]:
+    def _summary_keys(self) -> frozenset[str]:
         """Every registered client-visible key not declared ``summary: False``.
 
         The returned set is the same instance on every call until a
@@ -353,7 +353,7 @@ class SessionProjectionRegistry(Service):
             )
         return rows
 
-    def restore_floor(self, checkpoint: dict[str, CheckpointRow]) -> int | None:
+    def _restore_floor(self, checkpoint: dict[str, CheckpointRow]) -> int | None:
         """The stored seq a ``restore`` tail read over ``checkpoint`` starts at.
 
         One below the lowest usable watermark; a row is usable iff its

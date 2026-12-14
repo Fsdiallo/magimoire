@@ -10,24 +10,29 @@ from animas import Context
 
 from magimoire.agent.cancellation import AbortSignal
 from magimoire.compaction.image_offload import (
-    IMAGE_OFFLOAD_PROJECTION,
-    ImageOffloadProjection,
-    _is_index,
     apply,
     offload_message_images,
     offload_oldest_images,
 )
 from magimoire.session.events import SessionEvent
-from magimoire.session.surface import MessageProjectionContext
+from magimoire.session.surface import (
+    _FoldContext,
+    _is_safe_image_index,
+    _project_image_offload,
+    fold_surface,
+)
 
 
-def _event(seq: int, event_type: str, payload: dict[str, Any]) -> SessionEvent:
+def _event(
+    seq: int, event_type: str, payload: dict[str, Any], **kwargs: Any
+) -> SessionEvent:
     return SessionEvent(
         id=f"e{seq}",
         session_id="s1",
         type=event_type,
         payload=payload,
         seq=seq,
+        **kwargs,  # type: ignore[arg-type]
     )
 
 
@@ -66,24 +71,21 @@ def test_offload_message_images() -> None:
         offload_message_images({}, [0])
 
 
-def test_is_index() -> None:
-    assert _is_index(0)
-    assert _is_index(12)
-    assert not _is_index(-1)
-    assert not _is_index(True)
-    assert not _is_index("1")
+def test_is_safe_image_index() -> None:
+    assert _is_safe_image_index(0)
+    assert _is_safe_image_index(12)
+    assert not _is_safe_image_index(-1)
+    assert not _is_safe_image_index(True)
+    assert not _is_safe_image_index("1")
 
 
 def test_projection_validation() -> None:
-    projection = ImageOffloadProjection()
     good_event = _event(
         1, "image/offload", {"targets": [{"seq": 0, "imageIndexes": [0]}]}
     )
     source = _event(0, "user/message", {"role": "user", "content": [_image()]})
-    context = MessageProjectionContext(
-        nodes=[0], events=[source], base_seq=0, messages={}
-    )
-    result = projection.project(good_event, context)
+    context = _FoldContext(nodes=[0], events=[source], base_seq=0, messages={})
+    result = _project_image_offload(good_event, context)
     assert result[0]["content"][0]["offloaded"] is True
 
     bad_payloads = [
@@ -98,35 +100,33 @@ def test_projection_validation() -> None:
     ]
     for payload in bad_payloads:
         with pytest.raises((ValueError, TypeError)):
-            projection.project(_event(1, "image/offload", payload), context)
+            _project_image_offload(_event(1, "image/offload", payload), context)
 
     with pytest.raises((ValueError, TypeError), match="outside the projection window"):
-        projection.project(
+        _project_image_offload(
             _event(1, "image/offload", {"targets": [{"seq": 9, "imageIndexes": [0]}]}),
-            MessageProjectionContext(
-                nodes=[9], events=[source], base_seq=0, messages={}
-            ),
+            _FoldContext(nodes=[9], events=[source], base_seq=0, messages={}),
         )
     with pytest.raises(
         (ValueError, TypeError), match="must be user/message or tool/result"
     ):
-        projection.project(
+        _project_image_offload(
             _event(1, "image/offload", {"targets": [{"seq": 0, "imageIndexes": [0]}]}),
-            MessageProjectionContext(
+            _FoldContext(
                 nodes=[0], events=[_event(0, "other", {})], base_seq=0, messages={}
             ),
         )
     with pytest.raises((ValueError, TypeError), match="strictly increasing"):
-        projection.project(
+        _project_image_offload(
             _event(
                 1, "image/offload", {"targets": [{"seq": 0, "imageIndexes": [0, 0]}]}
             ),
             context,
         )
     with pytest.raises((ValueError, TypeError), match="has no message"):
-        projection.project(
+        _project_image_offload(
             _event(1, "image/offload", {"targets": [{"seq": 0, "imageIndexes": [0]}]}),
-            MessageProjectionContext(
+            _FoldContext(
                 nodes=[0],
                 events=[_event(0, "tool/result", {})],
                 base_seq=0,
@@ -136,24 +136,31 @@ def test_projection_validation() -> None:
 
 
 def test_projection_uses_existing_and_tool_messages() -> None:
-    projection = ImageOffloadProjection()
     source = _event(
         0, "tool/result", {"message": {"role": "tool", "content": [_image()]}}
     )
-    context = MessageProjectionContext(
-        nodes=[0], events=[source], base_seq=0, messages={}
-    )
+    context = _FoldContext(nodes=[0], events=[source], base_seq=0, messages={})
     event = _event(1, "image/offload", {"targets": [{"seq": 0, "imageIndexes": [0]}]})
-    assert projection.project(event, context)[0]["content"][0]["offloaded"] is True
+    assert _project_image_offload(event, context)[0]["content"][0]["offloaded"] is True
 
     existing = {"role": "user", "content": [_image()]}
-    context2 = MessageProjectionContext(
+    context2 = _FoldContext(
         nodes=[0], events=[source], base_seq=0, messages={0: existing}
     )
-    result = projection.project(event, context2)
+    result = _project_image_offload(event, context2)
     assert result[0]["content"][0]["offloaded"] is True
     assert "offloaded" not in existing["content"][0]
-    assert IMAGE_OFFLOAD_PROJECTION.type == "image/offload"
+
+    # The surface fold applies the same interpretation internally.
+    user = _event(
+        0,
+        "user/message",
+        {"role": "user", "content": [_image()]},
+        surface_op="append",
+    )
+    folded = fold_surface([user, event])
+    assert folded.nodes == [0]
+    assert folded.projected_messages[0]["content"][0]["offloaded"] is True
 
 
 # -- selection -------------------------------------------------------------
@@ -211,15 +218,9 @@ def test_offload_oldest_images() -> None:
 
 @pytest.mark.asyncio
 async def test_apply_and_listener() -> None:
-    registered: list[Any] = []
-    store = SimpleNamespace(
-        register_message_projection=lambda projection: registered.append(projection)
-    )
     ctx = Context()
-    ctx.provide("sessions", SimpleNamespace(store=store))
     apply(ctx)
     await ctx.flush()
-    assert registered == [IMAGE_OFFLOAD_PROJECTION]
     listener = ctx.events._listeners["agent/request-error"][0].callback
 
     session = _stub_session({0: _event(0, "user/message", {"content": [_image()]})})
@@ -283,10 +284,7 @@ def test_consecutive_failures_advance_indexes() -> None:
     """A second offload must select the next retained image, not repeat index 0."""
     from magimoire.session.store import Session
 
-    session = Session(
-        "offload-sequence",
-        projections=[IMAGE_OFFLOAD_PROJECTION],
-    )
+    session = Session("offload-sequence")
     session.append(
         "user/message",
         {
