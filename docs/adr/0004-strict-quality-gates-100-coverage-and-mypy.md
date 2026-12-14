@@ -1,4 +1,4 @@
-# 0004. Strict Quality Gates: 100% Coverage and Mypy Typing
+# D-004 — Strict Quality Gates: 100% Coverage and Mypy Typing
 
 Date: 2026-11-07
 Status: accepted

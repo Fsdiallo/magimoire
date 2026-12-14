@@ -1,4 +1,4 @@
-# 0022. Supersede ADR 0002: base-bundle domain tools belong in magitech-harness
+# D-022 — Supersede ADR 0002: base-bundle domain tools belong in magitech-harness
 
 Date: 2026-11-25
 Status: accepted (user decision, evidence-backed)

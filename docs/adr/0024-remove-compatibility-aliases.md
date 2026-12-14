@@ -1,4 +1,4 @@
-# 0024. Remove the subagent compatibility aliases
+# D-024 — Remove the subagent compatibility aliases
 
 Date: 2026-11-25
 Status: accepted (user decision, evidence-backed)

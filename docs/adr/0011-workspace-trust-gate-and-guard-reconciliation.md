@@ -1,4 +1,4 @@
-# ADR 0011: Workspace Trust Gate and Guard Reconciliation
+# D-011 — Workspace Trust Gate and Guard Reconciliation
 
 ## Status
 Accepted

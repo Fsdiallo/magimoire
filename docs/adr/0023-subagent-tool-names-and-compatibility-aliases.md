@@ -1,4 +1,4 @@
-# 0023. Subagent tool names and compatibility aliases
+# D-023 — Subagent tool names and compatibility aliases
 
 Date: 2026-11-25
 Status: **superseded** by [ADR 0024](0024-remove-compatibility-aliases.md)

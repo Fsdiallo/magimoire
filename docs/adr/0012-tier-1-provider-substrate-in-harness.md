@@ -1,4 +1,4 @@
-# 0012. Tier 1 Provider Substrate in Harness
+# D-012 — Tier 1 Provider Substrate in Harness
 
 Date: 2026-11-17
 Status: accepted; Tier 1 precedent **broadened** by

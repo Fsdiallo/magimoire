@@ -1,4 +1,4 @@
-# 0001. Event-Sourced Sessions with Compaction Seam
+# D-001 — Event-Sourced Sessions with Compaction Seam
 
 Date: 2026-11-07
 Status: accepted

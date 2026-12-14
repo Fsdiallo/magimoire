@@ -1,4 +1,4 @@
-# ADR 0010: Deterministic 4-Tier Configuration Layer Resolution
+# D-010 — Deterministic 4-Tier Configuration Layer Resolution
 
 ## Status
 Accepted

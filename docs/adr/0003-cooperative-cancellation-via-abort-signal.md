@@ -1,4 +1,4 @@
-# 0003. Cooperative Turn Cancellation via AbortSignal
+# D-003 — Cooperative Turn Cancellation via AbortSignal
 
 Date: 2026-11-07
 Status: accepted
