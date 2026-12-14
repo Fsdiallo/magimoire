@@ -400,6 +400,16 @@ async def test_generate_times_out() -> None:
         )
 
 
+async def test_generate_aborted_finish_raises_abort_error() -> None:
+    """An aborted provider finish surfaces as AbortError, not a title."""
+    llm = _RecordingLlm(ModelResponse(text="x", finish_reason="aborted"))
+    provider = FirstPromptTitleProvider(CONFIG, llm, "first-prompt")
+    with pytest.raises(AbortError):
+        await provider.generate(
+            _request(_session(), route={"provider": "prov", "model": "mod"})
+        )
+
+
 async def test_generate_aborted_signal_raises_before_dispatch() -> None:
     llm = _RecordingLlm()
     provider = FirstPromptTitleProvider(CONFIG, llm, "first-prompt")

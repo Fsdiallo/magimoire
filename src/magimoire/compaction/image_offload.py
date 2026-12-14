@@ -15,7 +15,6 @@ from typing import Any
 from animas import Context, EventMode
 
 from magimoire.llm.error import IMAGE_OFFLOAD_REQUIRED_CODE
-from magimoire.session.surface import offload_message_images
 
 
 def offload_oldest_images(
@@ -86,6 +85,5 @@ apply.inject = ["sessions"]  # type: ignore[attr-defined]
 __all__ = [
     "IMAGE_OFFLOAD_REQUIRED_CODE",
     "apply",
-    "offload_message_images",
     "offload_oldest_images",
 ]

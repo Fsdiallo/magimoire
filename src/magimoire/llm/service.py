@@ -193,6 +193,19 @@ class MockLlmAdapter(LlmAdapter):
 
     async def stream(self, options: GenerateOptions) -> AsyncIterator[StreamChunk]:
         """Stream the next queued response (or the default) as parity chunks."""
+        if options.get("purpose") == "session-title":
+            # Auxiliary title calls never consume the deterministic queue
+            # (same rule as ScriptedLlmAdapter): queued responses script
+            # main-loop turns only, and title work must not race them.
+            yield {"type": "block-start", "index": 0, "blockType": "text"}
+            yield {"type": "text-delta", "index": 0, "text": "Default mock response"}
+            yield {
+                "type": "block-end",
+                "index": 0,
+                "block": {"type": "text", "text": "Default mock response"},
+            }
+            yield {"type": "finish", "reason": {"kind": "stop"}}
+            return
         self.call_history.append(
             {
                 "messages": options.get("messages"),
@@ -205,14 +218,14 @@ class MockLlmAdapter(LlmAdapter):
                 },
             }
         )
-        signal = options.get("signal")
-        if signal is not None:
-            signal.throw_if_aborted()
         resp = (
             self.responses.pop(0)
             if self.responses
             else ModelResponse(text="Default mock response", tool_calls=[])
         )
+        signal = options.get("signal")
+        if signal is not None:
+            signal.throw_if_aborted()
         index = 0
         if resp.text:
             yield {"type": "block-start", "index": index, "blockType": "text"}
@@ -236,6 +249,22 @@ class MockLlmAdapter(LlmAdapter):
                 },
             }
             index += 1
+        usage = resp.usage
+        if (
+            usage.prompt_tokens
+            or usage.completion_tokens
+            or usage.total_tokens
+            or usage.reasoning_tokens
+        ):
+            yield {
+                "type": "usage",
+                "usage": {
+                    "inputTokens": usage.prompt_tokens,
+                    "outputTokens": usage.completion_tokens,
+                    "totalTokens": usage.total_tokens,
+                    "reasoningTokens": usage.reasoning_tokens,
+                },
+            }
         kind = {
             "stop": "stop",
             "tool_calls": "tool-calls",
@@ -333,14 +362,11 @@ _BASE_ADAPTER_METHODS: dict[str, Any] = {
 
 def _resolve_adapter_callable(adapter: Any, snake_name: str) -> Callable[..., Any]:
     """Select an adapter's snake_case hook, falling back to the base method."""
-    base_fn = _BASE_ADAPTER_METHODS[snake_name]
-    adapter_type = type(adapter)
     snake_fn = getattr(adapter, snake_name, None)
-    if callable(snake_fn) and getattr(adapter_type, snake_name, None) is not base_fn:
-        return cast(Callable[..., Any], snake_fn)
     if callable(snake_fn):
         return cast(Callable[..., Any], snake_fn)
-    return cast(Callable[..., Any], base_fn.__get__(adapter, adapter_type))
+    base_fn = _BASE_ADAPTER_METHODS[snake_name]
+    return cast(Callable[..., Any], base_fn.__get__(adapter, type(adapter)))
 
 
 def _invoke_with_optional_signal(
@@ -624,10 +650,17 @@ class LLMService(Service):
         self._emit_adapters_updated()
 
     def register_adapter(
-        self, providers: Sequence[str], adapter: Any
+        self, providers: Sequence[str], adapter: Any, *, replace: bool = False
     ) -> AdapterRegistrationHandle:
-        """Register an adapter for *providers* (all-or-nothing, fiber-scoped)."""
-        owned: set[str] = set()
+        """Register an adapter for *providers* (all-or-nothing, fiber-scoped).
+
+        With ``replace=True``, providers that already have a route are
+        atomically swapped to the new adapter (used by the CLI script
+        seam to let a scripted adapter supersede the pre-registered mock).
+        """
+        owned: set[str] = {
+            provider for provider in providers if replace and provider in self._adapters
+        }
         released = False
 
         def _setup() -> Callable[[], None]:
@@ -661,6 +694,11 @@ class LLMService(Service):
             )
 
         return AdapterRegistrationHandle(_sync_dispose(dispose), _replace)
+
+    def adapter_for(self, provider: str) -> Any | None:
+        """The adapter currently serving *provider*, or ``None`` if unregistered."""
+        registration = self._adapters.get(provider)
+        return registration.adapter if registration is not None else None
 
     def list_providers(self) -> list[LlmProviderInfo]:
         """Describe provider routes with a registered adapter in order."""

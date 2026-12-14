@@ -80,6 +80,17 @@ def test_resolve_retry_policy_defaults_normal_and_always() -> None:
     }
 
 
+def test_resolve_retry_policy_round_trips_wire_form() -> None:
+    """Flattened ``to_wire()`` output resolves back to the same policy."""
+    for config in (
+        None,
+        {"mode": "normal", "maxRetries": 2, "retryableCodes": ["SERVER"]},
+        {"mode": "always"},
+    ):
+        policy = resolve_retry_policy(config, "provider.retry_policy")
+        assert resolve_retry_policy(policy.to_wire(), "provider.retry_policy") == policy
+
+
 @pytest.mark.parametrize(
     ("config", "pattern"),
     [

@@ -9,17 +9,14 @@ import pytest
 from animas import Context
 
 from magimoire.agent.cancellation import AbortSignal
-from magimoire.compaction.image_offload import (
-    apply,
-    offload_message_images,
-    offload_oldest_images,
-)
+from magimoire.compaction.image_offload import apply, offload_oldest_images
 from magimoire.session.events import SessionEvent
 from magimoire.session.surface import (
     _FoldContext,
     _is_safe_image_index,
     _project_image_offload,
     fold_surface,
+    offload_message_images,
 )
 
 
