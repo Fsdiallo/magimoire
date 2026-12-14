@@ -6,7 +6,7 @@ from typing import Any
 
 import pytest
 
-from magimoire.remote.controllers import RemoteControllers
+from magimoire.remote.dispatch import RemoteDispatch
 
 OWNER = {"principal": {"kind": "owner"}}
 
@@ -52,8 +52,8 @@ class _Ctx:
         return self._services.get(name, default)
 
 
-def _controllers(**services: Any) -> RemoteControllers:
-    return RemoteControllers(_Ctx(services))
+def _controllers(**services: Any) -> RemoteDispatch:
+    return RemoteDispatch(_Ctx(services))
 
 
 @pytest.mark.asyncio

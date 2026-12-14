@@ -208,7 +208,7 @@ magi --storage .sessions --model "openrouter/anthropic/claude-3.5-sonnet" headle
 
 - **In-process embedding:** `create_harness(storage_dir=..., profile=..., patches=...)`, `check_bundle_entries(ctx)`, `define_tool(...)`, and `derive_messages(events)` from top-level `magimoire`.
 - **SDK and ACP servers:** `magimoire.sdk` (`HarnessClient`, `SdkJsonRpcServer`), `magimoire.acp` (`AcpServer`). (`MAGIMOIRE_HOME`).
-- **Host controllers:** `magimoire.remote.controllers.RemoteControllers` exposes owner-gated session, workspace, terminal, settings, job, schedule, goal, and interaction methods for GUI hosts.
+- **Host controllers:** `magimoire.remote.dispatch.RemoteDispatch` exposes owner-gated session, workspace, terminal, settings, job, schedule, goal, and interaction methods for GUI hosts (domain modules under `magimoire.remote`).
 
 Full CLI flags and tool/config references live in [CLI help](docs/cli-help.md),
 [Tool catalog](docs/tool-catalog.md), and [Config catalog](docs/config-catalog.md).

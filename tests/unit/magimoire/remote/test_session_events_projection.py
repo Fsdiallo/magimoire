@@ -14,7 +14,7 @@ from typing import Any
 import pytest
 
 from magimoire import create_harness
-from magimoire.remote.controllers import RemoteControllers
+from magimoire.remote.dispatch import RemoteDispatch
 
 
 @pytest.fixture
@@ -26,7 +26,7 @@ async def ctx(tmp_path: Path) -> Any:
 
 @pytest.mark.asyncio
 async def test_session_events_include_user_turns_with_time(ctx: Any) -> None:
-    controllers = RemoteControllers(ctx)
+    controllers = RemoteDispatch(ctx)
     await controllers.call(
         "session/prompt",
         {

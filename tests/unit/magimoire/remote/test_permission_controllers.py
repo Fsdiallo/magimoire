@@ -13,7 +13,7 @@ from typing import Any
 import pytest
 
 from magimoire import create_harness
-from magimoire.remote.controllers import RemoteControllers
+from magimoire.remote.dispatch import RemoteDispatch
 
 OWNER = {"principal": {"kind": "owner", "id": "web"}}
 
@@ -26,19 +26,11 @@ async def ctx(tmp_path: Path) -> Any:
 
 
 @pytest.mark.asyncio
-async def test_permission_catalog_requires_service(
-    ctx: Any, monkeypatch: pytest.MonkeyPatch
-) -> None:
+async def test_permission_catalog_requires_service(ctx: Any) -> None:
     """Without the mounted service the seam fails closed."""
-    controllers = RemoteControllers(ctx)
-    original_get = ctx.get
-
-    def _no_permission(key: str, *args: Any, **kwargs: Any) -> Any:
-        if key == "permissionPresets":
-            return None
-        return original_get(key, *args, **kwargs)
-
-    monkeypatch.setattr(ctx, "get", _no_permission)
+    await ctx.loader.disable("permission")
+    await ctx.flush()
+    controllers = RemoteDispatch(ctx)
     with pytest.raises(RuntimeError, match="permission preset service"):
         await controllers.call("permission/catalog", {})
     with pytest.raises(RuntimeError, match="permission preset service"):
@@ -51,7 +43,7 @@ async def test_permission_catalog_requires_service(
 @pytest.mark.asyncio
 async def test_permission_catalog_lists_host_options(ctx: Any) -> None:
     """The catalog mirrors the service's options and the session's current."""
-    controllers = RemoteControllers(ctx)
+    controllers = RemoteDispatch(ctx)
     catalog = await controllers.call("permission/catalog", {})
     values = [option["value"] for option in catalog["options"]]
     assert "workspace-write" in values
@@ -75,7 +67,7 @@ async def test_permission_catalog_lists_host_options(ctx: Any) -> None:
 @pytest.mark.asyncio
 async def test_permission_set_round_trip(ctx: Any) -> None:
     """An owner settles a preset; the durable event and knobs follow."""
-    controllers = RemoteControllers(ctx)
+    controllers = RemoteDispatch(ctx)
     await controllers.call(
         "session/prompt",
         {"sessionId": "s-perm", "text": "hi", "provider": "mock", "model": "mock"},

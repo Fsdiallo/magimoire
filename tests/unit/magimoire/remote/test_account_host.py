@@ -8,7 +8,7 @@ from typing import Any
 import pytest
 
 from magimoire import create_harness
-from magimoire.remote.controllers import RemoteControllers
+from magimoire.remote.dispatch import RemoteDispatch
 
 OWNER = {"principal": {"kind": "owner", "id": "web"}}
 GUEST = {"principal": {"kind": "guest", "id": "viewer"}}
@@ -48,10 +48,10 @@ async def ctx(tmp_path: Path) -> Any:
     return harness
 
 
-async def _controllers(ctx: Any, account: _Account | None = None) -> RemoteControllers:
+async def _controllers(ctx: Any, account: _Account | None = None) -> RemoteDispatch:
     if account is not None:
         ctx.provide("oidcAccount", account)
-    return RemoteControllers(ctx)
+    return RemoteDispatch(ctx)
 
 
 @pytest.mark.asyncio

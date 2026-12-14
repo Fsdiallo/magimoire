@@ -22,7 +22,7 @@ from magimoire.action_cards import (
     validate_action_cards_state,
     validate_action_cards_view,
 )
-from magimoire.remote.controllers import RemoteControllers
+from magimoire.remote.dispatch import RemoteDispatch
 from magimoire.session.events import SessionEvent
 
 
@@ -467,9 +467,9 @@ async def test_action_cards_service_all_three_kinds_and_notices(tmp_path: Path) 
     )
     assert no_more["messages"] == []
 
-    # RemoteControllers roundtrip
-    controllers = RemoteControllers(ctx)
-    controllers._agents["ac-sess"] = handle
+    # RemoteDispatch roundtrip
+    controllers = RemoteDispatch(ctx)
+    controllers._state.agents["ac-sess"] = handle
     remote_view = await controllers.call(
         "actionCards/view", {"principal": {"kind": "owner"}, "sessionId": "ac-sess"}
     )

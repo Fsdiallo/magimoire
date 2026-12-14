@@ -12,7 +12,7 @@ from typing import Any
 import pytest
 
 from magimoire import create_harness
-from magimoire.remote.controllers import RemoteControllers
+from magimoire.remote.dispatch import RemoteDispatch
 from magimoire.session.events import SessionEvent
 
 FIXTURE = Path(__file__).parents[3] / "fixtures" / "remote" / "advanced.json"
@@ -22,12 +22,12 @@ FIXTURE = Path(__file__).parents[3] / "fixtures" / "remote" / "advanced.json"
 async def controllers(tmp_path: Path) -> Any:
     ctx = create_harness(storage_dir=tmp_path)
     await ctx.flush()
-    return RemoteControllers(ctx)
+    return RemoteDispatch(ctx)
 
 
 def test_pinned_advanced_contract() -> None:
     """The fixture's pinned facts must match live controller constants."""
-    from magimoire.remote.controllers import DEFAULT_WORKSPACE_MAX_BYTES
+    from magimoire.remote.session import DEFAULT_WORKSPACE_MAX_BYTES
 
     fixture = json.loads(FIXTURE.read_text(encoding="utf-8"))
     assert fixture["workspace_read_max_bytes"] == DEFAULT_WORKSPACE_MAX_BYTES
@@ -39,10 +39,10 @@ def test_pinned_advanced_contract() -> None:
 
 
 @pytest.mark.asyncio
-async def test_session_fork_and_history(controllers: RemoteControllers) -> None:
+async def test_session_fork_and_history(controllers: RemoteDispatch) -> None:
     owner = {"principal": {"kind": "owner", "id": "probe"}}
     await controllers.call("session/create", {"sessionId": "source"})
-    session = controllers.ctx.sessions.read("source")
+    session = controllers._ctx.sessions.read("source")
     assert session is not None
     for index in range(3):
         session.events.append(
@@ -109,7 +109,7 @@ async def test_session_fork_and_history(controllers: RemoteControllers) -> None:
 
 @pytest.mark.asyncio
 async def test_workspace_paging_and_changes(
-    controllers: RemoteControllers, tmp_path: Path
+    controllers: RemoteDispatch, tmp_path: Path
 ) -> None:
     target = tmp_path / "page.txt"
     target.write_text("alpha\nbeta\ngamma\n", encoding="utf-8")
@@ -145,7 +145,7 @@ async def test_workspace_paging_and_changes(
 
     owner = {"principal": {"kind": "owner", "id": "probe"}}
     await controllers.call("session/create", {"sessionId": "changes"})
-    session = controllers.ctx.sessions.read("changes")
+    session = controllers._ctx.sessions.read("changes")
     assert session is not None
     session.header["cwd"] = str(tmp_path)
     changes = await controllers.call(
@@ -185,7 +185,7 @@ async def test_workspace_paging_and_changes(
 
 @pytest.mark.asyncio
 async def test_workspace_change_feed_callback_and_close(tmp_path: Path) -> None:
-    from magimoire.remote.controllers import RemoteControllers
+    from magimoire.remote.dispatch import RemoteDispatch
 
     class _Sessions:
         def read(self, _sid: str) -> Any:
@@ -222,7 +222,7 @@ async def test_workspace_change_feed_callback_and_close(tmp_path: Path) -> None:
 
     fake_ctx = _Ctx()
     fake_ctx.fs = fs  # type: ignore[attr-defined]
-    controllers = RemoteControllers(fake_ctx)  # type: ignore[arg-type]
+    controllers = RemoteDispatch(fake_ctx)  # type: ignore[arg-type]
     owner = {"principal": {"kind": "owner", "id": "probe"}}
     params = {**owner, "sessionId": "feed", "path": str(tmp_path)}
     initial = await controllers.call("workspace/changes", params)
@@ -263,7 +263,7 @@ async def test_workspace_change_feed_callback_and_close(tmp_path: Path) -> None:
 
 @pytest.mark.asyncio
 async def test_change_feed_duplicate_and_sync_stop(tmp_path: Path) -> None:
-    from magimoire.remote.controllers import RemoteControllers
+    from magimoire.remote.dispatch import RemoteDispatch
 
     class _Sessions:
         def read(self, _sid: str) -> Any:
@@ -290,15 +290,15 @@ async def test_change_feed_duplicate_and_sync_stop(tmp_path: Path) -> None:
 
     ctx = _Ctx()
     ctx.fs = _Fs()  # type: ignore[attr-defined]
-    controllers = RemoteControllers(ctx)  # type: ignore[arg-type]
+    controllers = RemoteDispatch(ctx)  # type: ignore[arg-type]
     owner = {"principal": {"kind": "owner", "id": "probe"}}
     path = str(tmp_path)
     result = await controllers.call(
         "workspace/changes", {**owner, "sessionId": "sync", "path": path}
     )
-    feed = controllers._change_feeds[f"sync:{path}"]
+    feed = controllers._state.change_feeds[f"sync:{path}"]
     before = len(feed["frames"])
-    controllers._append_change(
+    controllers._session._append_change(
         feed, {"kind": "present", "absolutePath": path, "version": 1}
     )
     assert len(feed["frames"]) == before
@@ -313,7 +313,7 @@ async def test_change_feed_duplicate_and_sync_stop(tmp_path: Path) -> None:
 async def test_real_watch_observes_file_change(tmp_path: Path) -> None:
     harness = create_harness(storage_dir=tmp_path)
     await harness.flush()
-    controllers = RemoteControllers(harness)
+    controllers = RemoteDispatch(harness)
     owner = {"principal": {"kind": "owner", "id": "probe"}}
     await controllers.call("session/create", {"sessionId": "watch-real"})
     harness.sessions.read("watch-real").header["cwd"] = str(tmp_path)  # type: ignore[union-attr]
@@ -334,14 +334,16 @@ async def test_real_watch_observes_file_change(tmp_path: Path) -> None:
             break
     assert len(observed["changes"]) > 1
     await controllers.call("session/close", {"sessionId": "watch-real"})
-    assert not any(key.startswith("watch-real:") for key in controllers._change_feeds)
+    assert not any(
+        key.startswith("watch-real:") for key in controllers._state.change_feeds
+    )
 
 
 @pytest.mark.asyncio
 async def test_workspace_confinement_and_event_log(tmp_path: Path) -> None:
     harness = create_harness(storage_dir=tmp_path)
     await harness.flush()
-    controllers = RemoteControllers(harness)
+    controllers = RemoteDispatch(harness)
     owner = {"principal": {"kind": "owner", "id": "probe"}}
     await controllers.call("session/create", {"sessionId": "confined"})
     with pytest.raises(ValueError, match="outside the session workspace"):
@@ -367,7 +369,7 @@ async def test_workspace_confinement_and_event_log(tmp_path: Path) -> None:
 
 @pytest.mark.asyncio
 async def test_post_close_append_is_ignored(tmp_path: Path) -> None:
-    from magimoire.remote.controllers import RemoteControllers
+    from magimoire.remote.dispatch import RemoteDispatch
 
     class _Sessions:
         def read(self, _sid: str) -> Any:
@@ -398,13 +400,13 @@ async def test_post_close_append_is_ignored(tmp_path: Path) -> None:
 
     ctx = _Ctx()
     ctx.fs = _Fs()  # type: ignore[attr-defined]
-    controllers = RemoteControllers(ctx)  # type: ignore[arg-type]
+    controllers = RemoteDispatch(ctx)  # type: ignore[arg-type]
     owner = {"principal": {"kind": "owner", "id": "probe"}}
     path = str(tmp_path)
     await controllers.call(
         "workspace/changes", {**owner, "sessionId": "post", "path": path}
     )
-    feed = controllers._change_feeds[f"post:{path}"]
+    feed = controllers._state.change_feeds[f"post:{path}"]
     await controllers.call(
         "workspace/changes/close",
         {**owner, "sessionId": "post", "absolutePath": path},
@@ -418,7 +420,7 @@ async def test_post_close_append_is_ignored(tmp_path: Path) -> None:
 async def test_event_log_validation_and_aborted_append(tmp_path: Path) -> None:
     harness = create_harness(storage_dir=tmp_path)
     await harness.flush()
-    controllers = RemoteControllers(harness)
+    controllers = RemoteDispatch(harness)
     owner = {"principal": {"kind": "owner", "id": "probe"}}
     with pytest.raises(ValueError, match="session not found"):
         await controllers.call(
@@ -435,7 +437,7 @@ async def test_event_log_validation_and_aborted_append(tmp_path: Path) -> None:
         "seq": 0,
         "frames": [],
     }
-    controllers._append_change(
+    controllers._session._append_change(
         feed, {"kind": "present", "absolutePath": "x", "version": 1}
     )
     assert feed["frames"] == []
@@ -467,17 +469,17 @@ def _commit(path: Path, message: str = "commit") -> None:
 
 
 async def _make_diff_session(
-    controllers: RemoteControllers, workspace: Path, session_id: str = "diff"
+    controllers: RemoteDispatch, workspace: Path, session_id: str = "diff"
 ) -> None:
     await controllers.call("session/create", {"sessionId": session_id})
-    session = controllers.ctx.sessions.read(session_id)
+    session = controllers._ctx.sessions.read(session_id)
     assert session is not None
     session.header["cwd"] = str(workspace)
 
 
 @pytest.mark.asyncio
 async def test_workspace_diff_tracked_changes(
-    controllers: RemoteControllers, tmp_path: Path
+    controllers: RemoteDispatch, tmp_path: Path
 ) -> None:
     """Real git diff of a tracked file: added/removed lines and unified text."""
     workspace = tmp_path / "workspace"
@@ -510,7 +512,7 @@ async def test_workspace_diff_tracked_changes(
 
 @pytest.mark.asyncio
 async def test_workspace_diff_untracked_file(
-    controllers: RemoteControllers, tmp_path: Path
+    controllers: RemoteDispatch, tmp_path: Path
 ) -> None:
     """Untracked files are reported as full-file additions."""
     workspace = tmp_path / "workspace"
@@ -537,7 +539,7 @@ async def test_workspace_diff_untracked_file(
 
 @pytest.mark.asyncio
 async def test_workspace_diff_binary_file_marked(
-    controllers: RemoteControllers, tmp_path: Path
+    controllers: RemoteDispatch, tmp_path: Path
 ) -> None:
     """A committed binary file with no working-tree change yields no entries."""
     workspace = tmp_path / "workspace"
@@ -555,7 +557,7 @@ async def test_workspace_diff_binary_file_marked(
 
 @pytest.mark.asyncio
 async def test_workspace_diff_binary_untracked_marked(
-    controllers: RemoteControllers, tmp_path: Path
+    controllers: RemoteDispatch, tmp_path: Path
 ) -> None:
     """An untracked binary file is marked binary, no bytes dumped."""
     workspace = tmp_path / "workspace"
@@ -578,7 +580,7 @@ async def test_workspace_diff_binary_untracked_marked(
 
 @pytest.mark.asyncio
 async def test_workspace_diff_outside_workspace_rejected(
-    controllers: RemoteControllers, tmp_path: Path
+    controllers: RemoteDispatch, tmp_path: Path
 ) -> None:
     """A path outside the session workspace is refused."""
     workspace = tmp_path / "workspace"
@@ -593,7 +595,7 @@ async def test_workspace_diff_outside_workspace_rejected(
 
 @pytest.mark.asyncio
 async def test_workspace_diff_missing_session(
-    controllers: RemoteControllers, tmp_path: Path
+    controllers: RemoteDispatch, tmp_path: Path
 ) -> None:
     """Unknown sessionId raises, consistent with workspace.changes."""
     owner = {"principal": {"kind": "owner", "id": "probe"}}
@@ -603,7 +605,7 @@ async def test_workspace_diff_missing_session(
 
 @pytest.mark.asyncio
 async def test_workspace_diff_no_owner(
-    controllers: RemoteControllers, tmp_path: Path
+    controllers: RemoteDispatch, tmp_path: Path
 ) -> None:
     """An explicit owner principal is required."""
     workspace = tmp_path / "workspace"
@@ -615,7 +617,7 @@ async def test_workspace_diff_no_owner(
 
 @pytest.mark.asyncio
 async def test_workspace_diff_no_git_repo(
-    controllers: RemoteControllers, tmp_path: Path
+    controllers: RemoteDispatch, tmp_path: Path
 ) -> None:
     """A non-git workspace returns empty changes with a clear reason."""
     workspace = tmp_path / "workspace"
@@ -633,7 +635,7 @@ async def test_workspace_diff_no_git_repo(
 
 @pytest.mark.asyncio
 async def test_workspace_diff_path_filter(
-    controllers: RemoteControllers, tmp_path: Path
+    controllers: RemoteDispatch, tmp_path: Path
 ) -> None:
     """The path param confines the diff to that path."""
     workspace = tmp_path / "workspace"
@@ -658,7 +660,7 @@ async def test_workspace_diff_path_filter(
 
 @pytest.mark.asyncio
 async def test_workspace_diff_max_files_bounds(
-    controllers: RemoteControllers, tmp_path: Path
+    controllers: RemoteDispatch, tmp_path: Path
 ) -> None:
     """maxFiles bounds the number of changes; truncation is flagged."""
     workspace = tmp_path / "workspace"
@@ -683,7 +685,7 @@ async def test_workspace_diff_max_files_bounds(
 
 @pytest.mark.asyncio
 async def test_workspace_diff_validation(
-    controllers: RemoteControllers, tmp_path: Path
+    controllers: RemoteDispatch, tmp_path: Path
 ) -> None:
     """Invalid params are rejected like workspace.changes."""
     workspace = tmp_path / "workspace"
@@ -710,7 +712,7 @@ async def test_workspace_diff_validation(
 
 @pytest.mark.asyncio
 async def test_workspace_diff_tracked_binary_modification(
-    controllers: RemoteControllers, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+    controllers: RemoteDispatch, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     """A tracked binary file modification is flagged binary, no bytes dumped."""
     workspace = tmp_path / "workspace"
@@ -735,7 +737,7 @@ async def test_workspace_diff_tracked_binary_modification(
 
 @pytest.mark.asyncio
 async def test_workspace_diff_git_unavailable(
-    controllers: RemoteControllers, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+    controllers: RemoteDispatch, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     """When git cannot be spawned, empty changes with a reason, no crash."""
     import asyncio as _asyncio
@@ -758,7 +760,7 @@ async def test_workspace_diff_git_unavailable(
 
 @pytest.mark.asyncio
 async def test_workspace_diff_max_bytes_truncation(
-    controllers: RemoteControllers, tmp_path: Path
+    controllers: RemoteDispatch, tmp_path: Path
 ) -> None:
     """maxBytes truncates diff output and flags truncation."""
     workspace = tmp_path / "workspace"
@@ -783,7 +785,7 @@ async def test_workspace_diff_max_bytes_truncation(
 
 @pytest.mark.asyncio
 async def test_workspace_diff_max_files_untracked_truncation(
-    controllers: RemoteControllers, tmp_path: Path
+    controllers: RemoteDispatch, tmp_path: Path
 ) -> None:
     """maxFiles truncates untracked files and flags truncation."""
     workspace = tmp_path / "workspace"
@@ -803,7 +805,7 @@ async def test_workspace_diff_max_files_untracked_truncation(
 
 @pytest.mark.asyncio
 async def test_workspace_diff_untracked_no_trailing_newline(
-    controllers: RemoteControllers, tmp_path: Path
+    controllers: RemoteDispatch, tmp_path: Path
 ) -> None:
     """Untracked file without trailing newline is still reported."""
     workspace = tmp_path / "workspace"
@@ -823,7 +825,7 @@ async def test_workspace_diff_untracked_no_trailing_newline(
 
 @pytest.mark.asyncio
 async def test_workspace_diff_untracked_maxbytes_truncation(
-    controllers: RemoteControllers, tmp_path: Path
+    controllers: RemoteDispatch, tmp_path: Path
 ) -> None:
     """maxBytes truncates untracked files and flags truncation."""
     workspace = tmp_path / "workspace"
@@ -843,7 +845,7 @@ async def test_workspace_diff_untracked_maxbytes_truncation(
 
 @pytest.mark.asyncio
 async def test_workspace_diff_untracked_read_error(
-    controllers: RemoteControllers, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+    controllers: RemoteDispatch, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     """An untracked file that cannot be read is skipped."""
     from pathlib import Path as _Path
@@ -871,7 +873,7 @@ async def test_workspace_diff_untracked_read_error(
 
 @pytest.mark.asyncio
 async def test_workspace_diff_probe_false(
-    controllers: RemoteControllers, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+    controllers: RemoteDispatch, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     """git rev-parse exits 0 but reports not-inside-work-tree."""
     import asyncio as _asyncio
@@ -901,7 +903,7 @@ async def test_workspace_diff_probe_false(
 
 @pytest.mark.asyncio
 async def test_workspace_diff_numstat_malformed(
-    controllers: RemoteControllers, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+    controllers: RemoteDispatch, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     """Malformed numstat output is skipped without crashing."""
     import asyncio as _asyncio
@@ -954,7 +956,7 @@ async def test_workspace_diff_numstat_malformed(
 
 @pytest.mark.asyncio
 async def test_workspace_diff_untracked_seen_paths(
-    controllers: RemoteControllers, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+    controllers: RemoteDispatch, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     """An untracked path already seen from tracked diff is skipped."""
     import asyncio as _asyncio
@@ -1007,7 +1009,7 @@ async def test_workspace_diff_untracked_seen_paths(
 
 @pytest.mark.asyncio
 async def test_workspace_diff_special_char_filenames(
-    controllers: RemoteControllers, tmp_path: Path
+    controllers: RemoteDispatch, tmp_path: Path
 ) -> None:
     """F1: Non-ASCII and tab-in-name filenames are reported verbatim."""
     workspace = tmp_path / "workspace"
@@ -1038,7 +1040,7 @@ async def test_workspace_diff_special_char_filenames(
 
 @pytest.mark.asyncio
 async def test_workspace_diff_git_timeout(
-    controllers: RemoteControllers, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+    controllers: RemoteDispatch, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     """F2: git subprocess timeout returns reason, changes [], no exception."""
     import asyncio as _asyncio
@@ -1061,7 +1063,7 @@ async def test_workspace_diff_git_timeout(
 
 @pytest.mark.asyncio
 async def test_workspace_diff_git_oserror(
-    controllers: RemoteControllers, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+    controllers: RemoteDispatch, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     """F2: git subprocess OSError returns reason, changes [], no exception."""
     import asyncio as _asyncio
@@ -1084,7 +1086,7 @@ async def test_workspace_diff_git_oserror(
 
 @pytest.mark.asyncio
 async def test_workspace_diff_unborn_head_reason(
-    controllers: RemoteControllers, tmp_path: Path
+    controllers: RemoteDispatch, tmp_path: Path
 ) -> None:
     """F3: Unborn HEAD (no commits) returns non-empty reason, empty changes."""
     workspace = tmp_path / "workspace"
@@ -1100,7 +1102,7 @@ async def test_workspace_diff_unborn_head_reason(
 
 @pytest.mark.asyncio
 async def test_workspace_diff_unborn_head_with_untracked(
-    controllers: RemoteControllers, tmp_path: Path
+    controllers: RemoteDispatch, tmp_path: Path
 ) -> None:
     """F3: Unborn HEAD with untracked file reports file + reason."""
     workspace = tmp_path / "workspace"
@@ -1122,7 +1124,7 @@ async def test_workspace_diff_unborn_head_with_untracked(
 
 @pytest.mark.asyncio
 async def test_workspace_diff_probe_nonzero_rc(
-    controllers: RemoteControllers, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+    controllers: RemoteDispatch, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     """probe rev-parse returns non-zero exit → reason, no exception."""
     import asyncio as _asyncio
@@ -1151,7 +1153,7 @@ async def test_workspace_diff_probe_nonzero_rc(
 
 @pytest.mark.asyncio
 async def test_workspace_diff_numstat_nonhead_error(
-    controllers: RemoteControllers, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+    controllers: RemoteDispatch, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     """numstat fails with non-HEAD error → reason, changes []."""
     import asyncio as _asyncio
@@ -1189,7 +1191,7 @@ async def test_workspace_diff_numstat_nonhead_error(
 
 @pytest.mark.asyncio
 async def test_workspace_diff_diff_nonhead_error(
-    controllers: RemoteControllers, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+    controllers: RemoteDispatch, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     """diff fails with non-HEAD error → reason, changes []."""
     import asyncio as _asyncio
@@ -1226,7 +1228,7 @@ async def test_workspace_diff_diff_nonhead_error(
 
 @pytest.mark.asyncio
 async def test_workspace_diff_diff_head_error(
-    controllers: RemoteControllers, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+    controllers: RemoteDispatch, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     """diff fails with HEAD error while numstat succeeds → reason from diff."""
     import asyncio as _asyncio
@@ -1268,7 +1270,7 @@ async def test_workspace_diff_diff_head_error(
 
 @pytest.mark.asyncio
 async def test_workspace_diff_ls_files_error(
-    controllers: RemoteControllers, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+    controllers: RemoteDispatch, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     """ls-files fails → reason, changes []."""
     import asyncio as _asyncio
@@ -1307,7 +1309,7 @@ async def test_workspace_diff_ls_files_error(
 
 @pytest.mark.asyncio
 async def test_workspace_diff_untracked_stat_error(
-    controllers: RemoteControllers, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+    controllers: RemoteDispatch, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     """os.path.getsize raises OSError on untracked file → skipped, no crash."""
     import os as _os
@@ -1335,7 +1337,7 @@ async def test_workspace_diff_untracked_stat_error(
 
 @pytest.mark.asyncio
 async def test_workspace_diff_untracked_remaining_zero(
-    controllers: RemoteControllers, tmp_path: Path
+    controllers: RemoteDispatch, tmp_path: Path
 ) -> None:
     """remaining <= 0 before untracked files → truncated, no crash."""
     workspace = tmp_path / "workspace"
@@ -1358,7 +1360,7 @@ async def test_workspace_diff_untracked_remaining_zero(
 
 @pytest.mark.asyncio
 async def test_workspace_diff_untracked_section_bytes_truncation(
-    controllers: RemoteControllers, tmp_path: Path
+    controllers: RemoteDispatch, tmp_path: Path
 ) -> None:
     """Untracked file section_bytes exceeds remaining budget → lines 1283-1284.
 
@@ -1412,11 +1414,11 @@ async def test_workspace_diff_untracked_section_bytes_truncation(
 def test_workspace_diff_handler_registered() -> None:
     """Counterfactual: on the base commit ``workspace/diff`` is unknown.
 
-    On base, ``RemoteControllers(...).handlers`` has no ``workspace/diff`` key,
+    On base, ``RemoteDispatch(...).handlers`` has no ``workspace/diff`` key,
     so a call raised ``ValueError: unknown remote method: workspace/diff``.
     The method is now registered on the instance ``handlers`` map.
     """
-    from magimoire.remote.controllers import RemoteControllers
+    from magimoire.remote.dispatch import RemoteDispatch
 
-    controllers = RemoteControllers(SimpleNamespace())  # type: ignore[arg-type]
-    assert "workspace/diff" in controllers.handlers
+    controllers = RemoteDispatch(SimpleNamespace())  # type: ignore[arg-type]
+    assert "workspace/diff" in controllers._handlers

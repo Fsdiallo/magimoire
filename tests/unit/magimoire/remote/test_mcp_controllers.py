@@ -8,7 +8,7 @@ from typing import Any
 import pytest
 
 from magimoire import create_harness
-from magimoire.remote.controllers import RemoteControllers
+from magimoire.remote.dispatch import RemoteDispatch
 
 OWNER = {"principal": {"kind": "owner", "id": "probe"}}
 
@@ -58,22 +58,22 @@ class FakeManager:
 
 
 @pytest.fixture
-async def controllers(tmp_path: Path) -> RemoteControllers:
+async def controllers(tmp_path: Path) -> RemoteDispatch:
     harness = create_harness(storage_dir=tmp_path)
     await harness.flush()
-    return RemoteControllers(harness)
+    return RemoteDispatch(harness)
 
 
 @pytest.mark.asyncio
-async def test_mcp_accounts_unavailable(controllers: RemoteControllers) -> None:
+async def test_mcp_accounts_unavailable(controllers: RemoteDispatch) -> None:
     with pytest.raises(RuntimeError, match="unavailable"):
         await controllers.call("mcp/accounts/list", dict(OWNER))
 
 
 @pytest.mark.asyncio
-async def test_mcp_accounts_surface(controllers: RemoteControllers) -> None:
+async def test_mcp_accounts_surface(controllers: RemoteDispatch) -> None:
     manager = FakeManager()
-    controllers.ctx.reflect.provide("mcpManager", manager, None)
+    controllers._plugins._mcp_manager_svc = manager
     result = await controllers.call("mcp/accounts/list", dict(OWNER))
     assert result == {"accounts": [{"server": "notion", "state": "not-connected"}]}
 

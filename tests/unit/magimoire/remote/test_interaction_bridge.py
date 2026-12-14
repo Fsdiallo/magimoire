@@ -16,7 +16,7 @@ import pytest
 
 from magimoire import create_harness
 from magimoire.agent.cancellation import AbortSignal
-from magimoire.remote.controllers import RemoteControllers
+from magimoire.remote.dispatch import RemoteDispatch
 from magimoire.session.events import EventType
 from magimoire.session.store import Session
 
@@ -30,12 +30,12 @@ async def ctx(tmp_path: Path) -> Any:
     return harness
 
 
-def _own_session(controllers: RemoteControllers, name: str) -> Any:
+def _own_session(controllers: RemoteDispatch, name: str) -> Any:
     """Create a harness session with an open turn and register its handle."""
-    controllers.ctx.sessions.create(name)
-    session = controllers.ctx.sessions.read(name)
+    controllers._ctx.sessions.create(name)
+    session = controllers._ctx.sessions.read(name)
     session.append(EventType.TURN_START, {"turn": 1})
-    controllers._agents[name] = {"agent": SimpleNamespace(session=session)}
+    controllers._state.agents[name] = {"agent": SimpleNamespace(session=session)}
     return session
 
 
@@ -51,8 +51,8 @@ async def _wait_for(predicate: Any, timeout: float = 2.0) -> Any:
     raise AssertionError("condition never became true")
 
 
-async def _controllers(ctx: Any) -> RemoteControllers:
-    return RemoteControllers(ctx, interactions=True)
+async def _controllers(ctx: Any) -> RemoteDispatch:
+    return RemoteDispatch(ctx, interactions=True)
 
 
 @pytest.mark.asyncio
@@ -61,7 +61,7 @@ async def test_approval_decision_settles_the_audit_pair(ctx: Any) -> None:
     controllers = await _controllers(ctx)
     session = _own_session(controllers, "s1")
     approval = ctx.get("approval")
-    agent = controllers._agents["s1"]["agent"]
+    agent = controllers._state.agents["s1"]["agent"]
 
     ask = asyncio.create_task(
         approval.request(
@@ -105,7 +105,7 @@ async def test_approval_rejection_and_double_decide_fail_closed(ctx: Any) -> Non
     controllers = await _controllers(ctx)
     _own_session(controllers, "s1")
     approval = ctx.get("approval")
-    agent = controllers._agents["s1"]["agent"]
+    agent = controllers._state.agents["s1"]["agent"]
 
     ask = asyncio.create_task(approval.request({"agent": agent, "toolName": "fs"}))
     pending = await _wait_for(
@@ -127,9 +127,9 @@ async def test_approval_rejection_and_double_decide_fail_closed(ctx: Any) -> Non
 async def test_approval_validation_and_disabled_surface(ctx: Any) -> None:
     """Bad outcomes, unknown ids and a disabled bridge fail closed."""
     controllers = await _controllers(ctx)
-    plain = RemoteControllers(ctx)
+    plain = RemoteDispatch(ctx)
     with pytest.raises(RuntimeError, match="interactions are not enabled"):
-        await plain.handlers["approval/decide"](
+        await plain._handlers["approval/decide"](
             {**OWNER, "requestId": "x", "outcome": "allowed-once"}
         )
     with pytest.raises(ValueError, match="outcome"):
@@ -174,7 +174,7 @@ async def test_question_answer_reaches_the_service(ctx: Any) -> None:
     controllers = await _controllers(ctx)
     _own_session(controllers, "s1")
     service = ctx.get("userQuestions")
-    agent = controllers._agents["s1"]["agent"]
+    agent = controllers._state.agents["s1"]["agent"]
 
     ask = asyncio.create_task(
         service.ask(
@@ -205,7 +205,7 @@ async def test_question_dismissal_and_abort_map_to_ask_cancelled(ctx: Any) -> No
     controllers = await _controllers(ctx)
     _own_session(controllers, "s1")
     service = ctx.get("userQuestions")
-    agent = controllers._agents["s1"]["agent"]
+    agent = controllers._state.agents["s1"]["agent"]
 
     ask = asyncio.create_task(
         service.ask([{"id": "q1", "question": "Proceed?"}], agent=agent)
@@ -241,7 +241,7 @@ async def test_question_validation_errors(ctx: Any) -> None:
     controllers = await _controllers(ctx)
     _own_session(controllers, "s1")
     service = ctx.get("userQuestions")
-    agent = controllers._agents["s1"]["agent"]
+    agent = controllers._state.agents["s1"]["agent"]
 
     ask = asyncio.create_task(
         service.ask([{"id": "q1", "question": "Proceed?"}], agent=agent)
@@ -288,7 +288,7 @@ async def test_interactions_list_requires_owner_and_session(ctx: Any) -> None:
     controllers = await _controllers(ctx)
     _own_session(controllers, "s1")
     service = ctx.get("userQuestions")
-    agent = controllers._agents["s1"]["agent"]
+    agent = controllers._state.agents["s1"]["agent"]
 
     ask = asyncio.create_task(
         service.ask([{"id": "q1", "question": "Proceed?"}], agent=agent)
@@ -320,14 +320,14 @@ async def test_bridge_edges_fail_closed(ctx: Any) -> None:
     # No userQuestions service in the context: attach skips the answerer seam.
     from animas import Context
 
-    bare = RemoteControllers(Context(), interactions=True)
+    bare = RemoteDispatch(Context(), interactions=True)
     assert bare._bridge.pending_for("x") == {"approvals": [], "questions": []}
 
     controllers = await _controllers(ctx)
     _own_session(controllers, "s1")
     other = Session.create("other")
     other.append(EventType.TURN_START, {"turn": 1})
-    agent = controllers._agents["s1"]["agent"]
+    agent = controllers._state.agents["s1"]["agent"]
 
     # Owned session without a requestId falls through to the next listener.
     async def _default(_req: Any) -> str:
@@ -393,7 +393,7 @@ async def test_bridge_delegation_and_replay_edges(ctx: Any) -> None:
     _own_session(controllers, "s1")
     other = Session.create("other2")
     other.append(EventType.TURN_START, {"turn": 1})
-    agent = controllers._agents["s1"]["agent"]
+    agent = controllers._state.agents["s1"]["agent"]
 
     async def _next_question(_pending: Any, _signal: Any) -> list[dict[str, str]]:
         return [{"id": "delegated"}]

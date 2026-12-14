@@ -8,7 +8,7 @@ from typing import Any
 import pytest
 
 from magimoire import create_harness
-from magimoire.remote.controllers import RemoteControllers
+from magimoire.remote.dispatch import RemoteDispatch
 
 OWNER = {"principal": {"kind": "owner", "id": "web"}}
 GUEST = {"principal": {"kind": "guest", "id": "viewer"}}
@@ -23,7 +23,7 @@ async def ctx(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Any:
     return harness
 
 
-async def _session(controllers: RemoteControllers, session_id: str) -> None:
+async def _session(controllers: RemoteDispatch, session_id: str) -> None:
     await controllers.call(
         "session/prompt",
         {"sessionId": session_id, "text": "hi", "provider": "mock", "model": "mock"},
@@ -32,7 +32,7 @@ async def _session(controllers: RemoteControllers, session_id: str) -> None:
 
 @pytest.mark.asyncio
 async def test_subagent_list_is_owner_gated(ctx: Any) -> None:
-    controllers = RemoteControllers(ctx)
+    controllers = RemoteDispatch(ctx)
     result = await controllers.call("subagent/list", OWNER)
     assert result["available"] is True
     assert isinstance(result["subagents"], list)
@@ -45,6 +45,7 @@ async def test_subagent_list_is_owner_gated(ctx: Any) -> None:
         return None if key == "subagents" else original_get(key, default, strict)
 
     ctx.get = without_subagents
+    controllers = RemoteDispatch(ctx)
     assert await controllers.call("subagent/list", OWNER) == {
         "subagents": [],
         "available": False,
@@ -53,7 +54,7 @@ async def test_subagent_list_is_owner_gated(ctx: Any) -> None:
 
 @pytest.mark.asyncio
 async def test_team_task_list_reads_the_live_board(ctx: Any) -> None:
-    controllers = RemoteControllers(ctx)
+    controllers = RemoteDispatch(ctx)
     await _session(controllers, "s-board")
     result = await controllers.call("team/task/list", {**OWNER, "sessionId": "s-board"})
     assert result["available"] is True
@@ -66,12 +67,7 @@ async def test_team_task_list_reads_the_live_board(ctx: Any) -> None:
     with pytest.raises(ValueError, match="sessionId"):
         await controllers.call("team/task/list", {**OWNER, "sessionId": 5})
 
-    original_get = ctx.get
-
-    def without_team(key: str, default: Any = None, strict: bool = False) -> Any:
-        return None if key == "agentTeams" else original_get(key, default, strict)
-
-    ctx.get = without_team
+    controllers._jobs_ctrl._agent_teams = None
     assert (
         await controllers.call("team/task/list", {**OWNER, "sessionId": "s-board"})
     )["available"] is False
@@ -79,7 +75,7 @@ async def test_team_task_list_reads_the_live_board(ctx: Any) -> None:
 
 @pytest.mark.asyncio
 async def test_teamwork_toggle_is_host_settled(ctx: Any) -> None:
-    controllers = RemoteControllers(ctx)
+    controllers = RemoteDispatch(ctx)
     await _session(controllers, "s-team")
     enabled = await controllers.call(
         "team/setEnabled", {**OWNER, "sessionId": "s-team", "enabled": True}
@@ -103,12 +99,7 @@ async def test_teamwork_toggle_is_host_settled(ctx: Any) -> None:
             "team/setEnabled", {**GUEST, "sessionId": "s-team", "enabled": True}
         )
 
-    original_get = ctx.get
-
-    def without_team(key: str, default: Any = None, strict: bool = False) -> Any:
-        return None if key == "agentTeams" else original_get(key, default, strict)
-
-    ctx.get = without_team
+    controllers._jobs_ctrl._agent_teams = None
     assert (
         await controllers.call(
             "team/setEnabled", {**OWNER, "sessionId": "s-team", "enabled": True}

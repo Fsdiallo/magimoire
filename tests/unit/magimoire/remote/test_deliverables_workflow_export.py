@@ -9,7 +9,7 @@ from typing import Any
 import pytest
 
 from magimoire import create_harness
-from magimoire.remote.controllers import RemoteControllers
+from magimoire.remote.dispatch import RemoteDispatch
 
 OWNER = {"principal": {"kind": "owner", "id": "web"}}
 
@@ -21,17 +21,17 @@ async def ctx(tmp_path: Path) -> Any:
     return harness
 
 
-async def _session(controllers: RemoteControllers, session_id: str) -> Any:
+async def _session(controllers: RemoteDispatch, session_id: str) -> Any:
     await controllers.call(
         "session/prompt",
         {"sessionId": session_id, "text": "hi", "provider": "mock", "model": "mock"},
     )
-    return controllers.ctx.sessions.get(session_id)
+    return controllers._ctx.sessions.get(session_id)
 
 
 @pytest.mark.asyncio
 async def test_deliverables_list_folds_durable_events(ctx: Any) -> None:
-    controllers = RemoteControllers(ctx)
+    controllers = RemoteDispatch(ctx)
     session = await _session(controllers, "s-deliver")
     session.append(
         "deliverables/presented",
@@ -84,7 +84,7 @@ async def test_deliverables_list_folds_durable_events(ctx: Any) -> None:
 
 @pytest.mark.asyncio
 async def test_workflow_list_and_cancel(ctx: Any) -> None:
-    controllers = RemoteControllers(ctx)
+    controllers = RemoteDispatch(ctx)
     jobs = ctx.get("jobs", None, strict=False)
     assert jobs is not None
     jobs.attach_controller("test")
@@ -121,7 +121,7 @@ async def test_workflow_list_and_cancel(ctx: Any) -> None:
 
 @pytest.mark.asyncio
 async def test_session_export_returns_bounded_ndjson(ctx: Any) -> None:
-    controllers = RemoteControllers(ctx)
+    controllers = RemoteDispatch(ctx)
     await _session(controllers, "s-export")
     exported = await controllers.call(
         "session/export", {**OWNER, "sessionId": "s-export"}

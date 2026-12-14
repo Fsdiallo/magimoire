@@ -9,7 +9,7 @@ import pytest
 
 from magimoire import create_harness
 from magimoire.feedback.types import FEEDBACK_CATEGORIES
-from magimoire.remote.controllers import RemoteControllers
+from magimoire.remote.dispatch import RemoteDispatch
 
 OWNER = {"principal": {"kind": "owner", "id": "web"}}
 
@@ -21,7 +21,7 @@ async def ctx(tmp_path: Path) -> Any:
     return harness
 
 
-async def _session(controllers: RemoteControllers) -> None:
+async def _session(controllers: RemoteDispatch) -> None:
     await controllers.call(
         "session/prompt",
         {
@@ -35,7 +35,7 @@ async def _session(controllers: RemoteControllers) -> None:
 
 @pytest.mark.asyncio
 async def test_feedback_record_appends_durable_event(ctx: Any) -> None:
-    controllers = RemoteControllers(ctx)
+    controllers = RemoteDispatch(ctx)
     await _session(controllers)
     category = FEEDBACK_CATEGORIES[0]
     result = await controllers.call(
@@ -60,7 +60,7 @@ async def test_feedback_record_appends_durable_event(ctx: Any) -> None:
 async def test_feedback_record_validation(
     ctx: Any, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    controllers = RemoteControllers(ctx)
+    controllers = RemoteDispatch(ctx)
     await _session(controllers)
     with pytest.raises(ValueError, match="sessionId"):
         await controllers.call("feedback/record", {**OWNER, "sessionId": ""})
@@ -111,6 +111,7 @@ async def test_feedback_record_validation(
         return original_get(key, *args, **kwargs)
 
     monkeypatch.setattr(ctx, "get", _no_service)
+    controllers = RemoteDispatch(ctx)
     with pytest.raises(RuntimeError, match="feedback service"):
         await controllers.call(
             "feedback/record",

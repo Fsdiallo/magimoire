@@ -8,7 +8,7 @@ from typing import Any
 import pytest
 
 from magimoire import create_harness
-from magimoire.remote.controllers import RemoteControllers
+from magimoire.remote.dispatch import RemoteDispatch
 
 OWNER = {"principal": {"kind": "owner", "id": "web"}}
 
@@ -20,7 +20,7 @@ async def ctx(tmp_path: Path) -> Any:
     return harness
 
 
-async def _session(controllers: RemoteControllers, tmp_path: Path) -> Any:
+async def _session(controllers: RemoteDispatch, tmp_path: Path) -> Any:
     await controllers.call(
         "session/prompt",
         {
@@ -30,14 +30,14 @@ async def _session(controllers: RemoteControllers, tmp_path: Path) -> Any:
             "model": "mock",
         },
     )
-    session = controllers.ctx.sessions.get("s-present")
+    session = controllers._ctx.sessions.get("s-present")
     session.header["cwd"] = str(tmp_path)
     return session
 
 
 @pytest.mark.asyncio
 async def test_present_host_metadata(ctx: Any) -> None:
-    controllers = RemoteControllers(ctx)
+    controllers = RemoteDispatch(ctx)
     host = await controllers.call("present/host", OWNER)
     assert host["available"] is True
     assert host["name"] == "magitech"
@@ -52,7 +52,7 @@ async def test_present_host_metadata(ctx: Any) -> None:
 async def test_present_open_validates_durable_declaration(
     ctx: Any, tmp_path: Path
 ) -> None:
-    controllers = RemoteControllers(ctx)
+    controllers = RemoteDispatch(ctx)
     session = await _session(controllers, tmp_path)
     (tmp_path / "report.md").write_text("hello", encoding="utf-8")
     event = session.append(
@@ -113,7 +113,7 @@ async def test_present_open_validates_durable_declaration(
 async def test_present_open_validation_and_security_edges(
     ctx: Any, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    controllers = RemoteControllers(ctx)
+    controllers = RemoteDispatch(ctx)
     session = await _session(controllers, tmp_path)
     with pytest.raises(ValueError, match="seq"):
         await controllers.call(
@@ -205,7 +205,7 @@ async def test_present_open_validation_and_security_edges(
 async def test_present_open_refuses_traversal_and_unsupported_actions(
     ctx: Any, tmp_path: Path
 ) -> None:
-    controllers = RemoteControllers(ctx)
+    controllers = RemoteDispatch(ctx)
     session = await _session(controllers, tmp_path)
     outside = tmp_path.parent / "outside.txt"
     outside.write_text("secret", encoding="utf-8")
@@ -239,14 +239,14 @@ async def test_present_open_refuses_traversal_and_unsupported_actions(
 @pytest.mark.asyncio
 async def test_present_desktop_supports_reveal(ctx: Any, tmp_path: Path) -> None:
     """Desktop profile advertises fileManager + open/reveal and allows reveal."""
-    controllers = RemoteControllers(ctx)
+    ctx.provide("profileContext", {"name": "desktop"})
+    controllers = RemoteDispatch(ctx)
     session = await _session(controllers, tmp_path)
     (tmp_path / "out.md").write_text("hi", encoding="utf-8")
     ev = session.append(
         "deliverables/presented",
         {"turn": 1, "callId": "c1", "files": [{"path": "out.md"}]},
     )
-    ctx.provide("profileContext", {"name": "desktop"})
     host = await controllers.call("present/host", OWNER)
     assert host["fileManager"] is not None
     assert host["actions"] == ["open", "reveal"]
