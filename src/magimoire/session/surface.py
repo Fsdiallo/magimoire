@@ -286,10 +286,10 @@ def validate_session_event_data(
                 '"in-history" when present'
             )
     if event.type in ("assistant/message", "assistant/attempt"):
-        for field in ("turn", "step"):
-            if not _is_event_seq(data.get(field)):
+        for seq_field in ("turn", "step"):
+            if not _is_event_seq(data.get(seq_field)):
                 raise SurfaceError(
-                    f"{subject} {field} must be a non-negative safe integer"
+                    f"{subject} {seq_field} must be a non-negative safe integer"
                 )
         if not isinstance(data.get("stream"), list):
             raise SurfaceError(f"{subject} stream must be an array")
