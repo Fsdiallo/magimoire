@@ -440,10 +440,9 @@ def _resolve_price_images(
     if pricing is None:
         return None
     fn = (
-        pricing.get("priceImages") or pricing.get("price_images")
+        pricing.get("priceImages")
         if isinstance(pricing, Mapping)
-        else getattr(pricing, "priceImages", None)
-        or getattr(pricing, "price_images", None)
+        else getattr(pricing, "price_images", None)
     )
     return fn if callable(fn) else None
 

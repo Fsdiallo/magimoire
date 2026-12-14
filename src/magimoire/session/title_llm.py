@@ -17,7 +17,7 @@ from collections.abc import Mapping, Sequence
 from dataclasses import dataclass
 from typing import TYPE_CHECKING, Any, Protocol
 
-from magimoire.agent.cancellation import AbortSignal
+from magimoire.agent.cancellation import AbortError, AbortSignal
 from magimoire.llm.assembler import BlockAssembler
 from magimoire.llm.call_config import ConfigureCall, LlmCallConfig
 from magimoire.llm.types import ContentBlock, GenerateOptions
@@ -85,7 +85,16 @@ async def execute_title_llm(
         signal.throw_if_aborted()
         finish = assembler.finish
         kind = finish.get("kind", "stop")
-        if kind in ("error", "aborted"):
+        if kind == "aborted":
+            failure = finish.get("failure")
+            detail = failure if isinstance(failure, Mapping) else {}
+            message = detail.get("message")
+            raise AbortError(
+                message
+                if isinstance(message, str) and message
+                else "session-title-llm: title model request aborted"
+            )
+        if kind == "error":
             failure = finish.get("failure")
             detail = failure if isinstance(failure, Mapping) else {}
             message = detail.get("message")

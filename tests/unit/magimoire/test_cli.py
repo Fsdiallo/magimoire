@@ -2226,6 +2226,7 @@ async def test_script_mode_with_mock_registers_mock_and_notice(
     ) -> int:
         seen["providers"] = {p["id"] for p in ctx.llm.list_providers()}
         seen["adapters"] = {p["id"] for p in ctx.llm.list_providers()}
+        seen["adapter_type"] = type(ctx.llm.adapter_for("mock")).__name__
         return 0
 
     monkeypatch.setattr("magimoire.cli._run_headless", spy_headless)
@@ -2234,3 +2235,5 @@ async def test_script_mode_with_mock_registers_mock_and_notice(
     assert "forced via --mock/MAGITECH_MOCK" in err
     assert seen["providers"] == {"mock"}
     assert seen["adapters"] == {"mock"}
+    # The scripted adapter wins over the pre-registered mock for its provider.
+    assert seen["adapter_type"] == "ScriptedLlmAdapter"

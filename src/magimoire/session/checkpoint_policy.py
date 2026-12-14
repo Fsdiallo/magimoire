@@ -25,7 +25,7 @@ from magimoire.session.store import Session, SessionStore
 from magimoire.tools.pipeline import build_aborted_result
 
 if TYPE_CHECKING:
-    from magimoire.llm.types import ModelChunk
+    from magimoire.llm.types import StreamChunk
 
 
 def aborted_before_dispatch_result(call: ToolCallData) -> ToolResultData:
@@ -45,8 +45,8 @@ def aborted_before_dispatch_result(call: ToolCallData) -> ToolResultData:
 async def _checkpointed_stream(
     store: SessionStore,
     session: Session,
-    next_fn: Callable[..., Awaitable[AsyncIterator[ModelChunk]]],
-) -> AsyncIterator[ModelChunk]:
+    next_fn: Callable[..., Awaitable[AsyncIterator[StreamChunk]]],
+) -> AsyncIterator[StreamChunk]:
     """Flush, then produce the downstream stream.
 
     The flush runs when iteration starts, before ``next_fn`` is invoked,
@@ -76,8 +76,8 @@ def apply(ctx: Context, config: dict[str, Any] | None = None) -> Disposer:
 
     async def _on_llm_stream(
         options: dict[str, Any],
-        next_fn: Callable[..., Awaitable[AsyncIterator[ModelChunk]]],
-    ) -> AsyncIterator[ModelChunk]:
+        next_fn: Callable[..., Awaitable[AsyncIterator[StreamChunk]]],
+    ) -> AsyncIterator[StreamChunk]:
         """Checkpoint a session-bound model stream before its first chunk."""
         session_id = options.get("sessionId") or options.get("session_id")
         if session_id is None:

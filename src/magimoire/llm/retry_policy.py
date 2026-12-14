@@ -23,9 +23,14 @@ DEFAULT_RETRYABLE_CODES: tuple[str, ...] = (
     "TRANSPORT",
 )
 
-_NORMAL_POLICY_KEYS = frozenset({"mode", "maxRetries", "retryableCodes", "backoff"})
-_ALWAYS_POLICY_KEYS = frozenset({"mode", "maxRetries", "retryableCodes", "backoff"})
-_BACKOFF_KEYS = frozenset({"initialDelayMs", "maxDelayMs", "jitterRatio"})
+_FLATTENED_BACKOFF_KEYS = frozenset({"initialDelayMs", "maxDelayMs", "jitterRatio"})
+_NORMAL_POLICY_KEYS = frozenset(
+    {"mode", "maxRetries", "retryableCodes", "backoff"} | _FLATTENED_BACKOFF_KEYS
+)
+_ALWAYS_POLICY_KEYS = frozenset(
+    {"mode", "maxRetries", "retryableCodes", "backoff"} | _FLATTENED_BACKOFF_KEYS
+)
+_BACKOFF_KEYS = _FLATTENED_BACKOFF_KEYS
 
 
 class BackoffConfig(TypedDict, total=False):
@@ -105,11 +110,25 @@ def _is_finite_number(value: Any) -> bool:
 
 
 def _resolve_backoff(config: Any, path: str) -> tuple[float, float, float]:
+    """Resolve backoff fields from nested ``backoff`` and/or flattened keys.
+
+    ``to_wire()`` emits flattened top-level delay keys, so the resolver
+    accepts that shape back (round-trip); a nested ``backoff`` mapping
+    wins over flattened siblings for the same field.
+    """
+    flattened: dict[str, Any] = {}
+    nested: Mapping[str, Any] = {}
     if config is not None:
         if not isinstance(config, Mapping):
             raise ValueError(f"{path} must be a mapping")
-        _validate_keys(config, _BACKOFF_KEYS, path)
-    backoff = config or {}
+        raw_nested = config.get("backoff")
+        if raw_nested is not None:
+            if not isinstance(raw_nested, Mapping):
+                raise ValueError(f"{path}.backoff must be a mapping")
+            _validate_keys(raw_nested, _BACKOFF_KEYS, f"{path}.backoff")
+            nested = raw_nested
+        flattened = {key: config[key] for key in _BACKOFF_KEYS if key in config}
+    backoff: Mapping[str, Any] = {**flattened, **nested}
     initial_delay = (
         DEFAULT_INITIAL_DELAY_MS
         if backoff.get("initialDelayMs") is None
@@ -203,7 +222,7 @@ def resolve_retry_policy(
         if len(set(retryable_codes)) != len(retryable_codes):
             raise ValueError(f"{path}.retryableCodes must not contain duplicates")
         initial_delay, max_delay, jitter_ratio = _resolve_backoff(
-            config.get("backoff"), f"{path}.backoff"
+            config, f"{path}.backoff"
         )
         return RetryPolicy(
             mode="normal",
@@ -217,7 +236,7 @@ def resolve_retry_policy(
     if mode == "always":
         _validate_keys(config, _ALWAYS_POLICY_KEYS, path)
         initial_delay, max_delay, jitter_ratio = _resolve_backoff(
-            config.get("backoff"), f"{path}.backoff"
+            config, f"{path}.backoff"
         )
         return RetryPolicy(
             mode="always",
