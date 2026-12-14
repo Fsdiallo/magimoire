@@ -35,5 +35,6 @@ htmlcov/
 
 # Local Sessions
 .sessions/
+.session
 
 .env
