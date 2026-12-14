@@ -700,17 +700,16 @@ class Session:
     ) -> Session:
         """Load a session from one stored log file.
 
-                Strict file-level restore. Refuses by default: a newer-version
-                log, a malformed header, a corrupt row, a gapped or duplicated
-                seq, or an unknown non-ignorable event raises instead of being
-                silently truncated or repaired. A missing, empty, or blank-only
-                file raises not-found instead of synthesizing an empty session.
-                The stored header is authoritative for the session id. Unknown
-                ignorable events are carried opaquely. A log holding
-        The returned session is detached and
-                in-memory only: nothing written here reaches a durable log, and
-                a migrated log refuses append until it is republished through
-                the backend.
+        Strict file-level restore. Refuses by default: a newer-version
+        log, a malformed header, a corrupt row, a gapped or duplicated
+        seq, or an unknown non-ignorable event raises instead of being
+        silently truncated or repaired. A missing, empty, or blank-only
+        file raises not-found instead of synthesizing an empty session.
+        The stored header is authoritative for the session id. Unknown
+        ignorable events are carried opaquely. ``image/offload`` events
+        fold internally. The returned session is detached and in-memory
+        only: nothing written here reaches a durable log, and a migrated
+        log refuses append until it is republished through the backend.
         """
         if not storage_path.exists() or storage_path.stat().st_size == 0:
             raise SessionPersistenceNotFoundError(str(storage_path))
