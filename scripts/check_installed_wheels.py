@@ -12,6 +12,7 @@ import os
 import subprocess
 import tempfile
 from collections.abc import Callable
+from importlib.metadata import version as package_version
 from pathlib import Path
 from typing import Any
 
@@ -65,7 +66,12 @@ def main() -> int:
             results.append((name, passed, out[-220:]))
             print(f"{'PASS' if passed else 'FAIL'}  {name}")
 
-        run("version", ["magi", "--version"], lambda c, o: c == 0 and "0.4.2" in o)
+        expected_version = package_version("magimoire")
+        run(
+            "version",
+            ["magi", "--version"],
+            lambda c, o: c == 0 and f"magi {expected_version}" in o,
+        )
         run(
             "help",
             ["magi", "--help"],
