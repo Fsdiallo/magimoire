@@ -124,8 +124,8 @@ def _resolve_backoff(
         raw_nested = config.get("backoff")
         if raw_nested is not None:
             if not isinstance(raw_nested, Mapping):
-                raise ValueError(f"{path}.backoff must be a mapping")
-            _validate_keys(raw_nested, _BACKOFF_KEYS, f"{path}.backoff")
+                raise ValueError(f"{path} must be a mapping")
+            _validate_keys(raw_nested, _BACKOFF_KEYS, path)
             nested = raw_nested
         flattened = {key: config[key] for key in _BACKOFF_KEYS if key in config}
     backoff: Mapping[str, Any] = {**flattened, **nested}
