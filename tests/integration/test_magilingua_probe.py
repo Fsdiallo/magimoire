@@ -90,11 +90,13 @@ async def _mounted_harness(magilingua_bin: Path) -> Any:
     return ctx
 
 
-async def _execute(ctx: Any, call_id: str, source: str) -> dict[str, Any]:
+async def _execute(
+    ctx: Any, call_id: str, source: str, tool_name: str = "magilingua_check"
+) -> dict[str, Any]:
     result = await ctx.tools.execute(
         ToolCallData(
             call_id=call_id,
-            name="magilingua_check",
+            name=tool_name,
             arguments={"source": source},
         )
     )
@@ -133,6 +135,86 @@ async def test_magilingua_check_probe_oversized_source(
 
 
 @pytest.mark.asyncio
+async def test_magilingua_run_probe_valid_trap_and_confined_fs(
+    magilingua_bin: Path,
+) -> None:
+    """Real binary through ``magilingua_run``: output, trap, confinement.
+
+    Skips on magirunes releases predating the run tool.
+    """
+    ctx = await _mounted_harness(magilingua_bin)
+    if ctx.tools.get("magilingua_run") is None:
+        pytest.skip("installed magirunes predates magilingua_run")
+
+    valid = await _execute(
+        ctx,
+        "run-valid",
+        'fn main() { print("hello") }\n',
+        tool_name="magilingua_run",
+    )
+    assert valid["ok"] is True
+    assert valid["output"] == "hello\n"
+    assert valid["trap"] is None
+
+    trap = await _execute(
+        ctx,
+        "run-trap",
+        "fn main() { print(str(1 / 0)) }\n",
+        tool_name="magilingua_run",
+    )
+    assert trap["ok"] is False
+    assert trap["trap"]["code"] == "E0602"
+
+    confined = await _execute(
+        ctx,
+        "run-fs-confined",
+        "fn main() effects(io, fs) {\n"
+        '    match write_file("note.txt", "confined") {\n'
+        '        Result.Ok(_) => print("wrote"),\n'
+        "        Result.Err(e) => print(e),\n"
+        "    }\n"
+        '    match read_file("note.txt") {\n'
+        "        Result.Ok(t) => print(t),\n"
+        "        Result.Err(e) => print(e),\n"
+        "    }\n"
+        "}\n",
+        tool_name="magilingua_run",
+    )
+    assert confined["ok"] is True
+    assert confined["output"] == "wrote\nconfined\n"
+
+    escape = await _execute(
+        ctx,
+        "run-fs-escape",
+        "fn main() effects(io, fs) {\n"
+        '    match read_file("../agent_input.magilingua") {\n'
+        '        Result.Ok(_) => print("escaped"),\n'
+        "        Result.Err(e) => print(e),\n"
+        "    }\n"
+        "}\n",
+        tool_name="magilingua_run",
+    )
+    # Confinement is enforced by Magilingua's sandbox, so an
+    # escaping path is a trap on every host that enforces.
+    assert escape["ok"] is False
+    assert escape["trap"]["code"] == "E0703"
+
+    denied_time = await _execute(
+        ctx,
+        "run-time-denied",
+        "fn main() { print(str(clock_ms())) }\n",
+        tool_name="magilingua_run",
+    )
+    assert denied_time["ok"] is False
+    assert denied_time["trap"]["code"] == "E0401"
+
+    oversized = await _execute(
+        ctx, "run-oversized", "x" * 40_000, tool_name="magilingua_run"
+    )
+    assert oversized["error"]["code"] == "source_too_large"
+
+
+@pytest.mark.asyncio
 async def test_magilingua_component_unmount_removes_tool(
     magilingua_bin: Path,
 ) -> None:
@@ -140,4 +222,5 @@ async def test_magilingua_component_unmount_removes_tool(
     ctx = await _mounted_harness(magilingua_bin)
     await ctx.components.unmount_component("magilingua-check-tool")
     assert ctx.tools.get("magilingua_check") is None
+    assert ctx.tools.get("magilingua_run") is None
     assert ctx.components.get_component("magilingua-check-tool") is None
