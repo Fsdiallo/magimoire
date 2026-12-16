@@ -1051,6 +1051,15 @@ class _BatchSettlement:
         if log is None:
             return None
         session = self._session()
+        # D-030: surface the model-authored tool_use_reason (extracted by
+        # the magirunes tool-use-reason guard from the raw arguments) as a
+        # structured log field; null when absent or blank (soft enforcement).
+        parsed_args = parse_arguments(block.get("arguments", ""))
+        logged_reason = (
+            parsed_args.get("tool_use_reason")
+            if isinstance(parsed_args, dict)
+            else None
+        )
         event = session.append(
             "tool/call",
             {
@@ -1059,6 +1068,9 @@ class _BatchSettlement:
                 "callId": block["id"],
                 "name": block["name"],
                 "arguments": block["arguments"],
+                "toolUseReason": logged_reason
+                if isinstance(logged_reason, str) and logged_reason.strip()
+                else None,
             },
         )
         return cast(int, event.seq)

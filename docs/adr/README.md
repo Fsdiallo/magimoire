@@ -18,3 +18,4 @@
 - [0027-python-native-typed-host-capabilities.md](0027-python-native-typed-host-capabilities.md) — Python-native typed host capabilities supersede the tytert artifacts
 - [0028-collapse-llm-interface-to-the-adapter-seam.md](0028-collapse-llm-interface-to-the-adapter-seam.md) — Collapse the LLM interface to the adapter seam
 - [0029-replace-remote-controllers-with-remote-dispatch.md](0029-replace-remote-controllers-with-remote-dispatch.md) — Replace RemoteControllers with RemoteDispatch domain modules
+- [0030-model-authored-tool-use-reason-on-every-tool-call-soft-enforced-by-a-magirunes-guard.md](0030-model-authored-tool-use-reason-on-every-tool-call-soft-enforced-by-a-magirunes-guard.md) — Model-authored tool_use_reason on every tool call, soft-enforced by a magirunes guard

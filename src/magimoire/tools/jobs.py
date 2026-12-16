@@ -91,8 +91,9 @@ def apply(
             raise ValueError("job_id must be a non-empty string")
 
         caller = exec_view.get("agent")
-        reason = args.get("reason")
-        result = jobs.kill(job_id, caller, reason)
+        # Renamed from `reason` (D-030): the harness reserves tool_use_reason.
+        job_kill_reason = args.get("job_kill_reason")
+        result = jobs.kill(job_id, caller, job_kill_reason)
         job = jobs.get(job_id, caller)
         return {
             "outcome": "cancellation-requested" if result == "requested" else result,
@@ -231,7 +232,7 @@ def apply(
                     "required": True,
                     "description": "Job id returned by the tool that started the background work.",
                 },
-                "reason": {
+                "job_kill_reason": {
                     "type": "string",
                     "description": "Optional short reason, recorded in the log and forwarded to the job.",
                 },
