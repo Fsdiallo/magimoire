@@ -2677,3 +2677,42 @@ async def test_wrapper_abort_error_named_throw_labeled_before_dispatch() -> None
         "name": "AbortError",
         "code": "ABORTED_BEFORE_DISPATCH",
     }
+
+
+@pytest.mark.asyncio
+async def test_tool_call_event_logs_structured_tool_use_reason() -> None:
+    """D-030: settlement logs toolUseReason as compliant string or null."""
+    ctx = await _setup()
+    ctx.tools.register(_echo_tool())
+    session = Session("tool-use-reason-logging")
+    agent = SimpleNamespace(session=session)
+    pipeline = ToolExecutionPipeline(ctx)
+
+    async def _run(call_id: str, arguments: Any, step: int) -> None:
+        await execute_tool_batch(
+            {
+                "signal": AbortSignal(),
+                "agent": agent,
+                "log": {"turn": 1, "step": step},
+                "calls": [
+                    {
+                        "type": "tool-call",
+                        "id": call_id,
+                        "name": "echo",
+                        "arguments": arguments,
+                    }
+                ],
+            },
+            pipeline,
+        )
+
+    await _run("r1", {"text": "a", "tool_use_reason": "need the echo"}, 1)
+    await _run("r2", {"text": "b", "tool_use_reason": "   "}, 2)
+    await _run("r3", {"text": "c", "tool_use_reason": 42}, 3)
+    await _run("r4", {"text": "d"}, 4)
+    logged = [
+        event.payload["toolUseReason"]
+        for event in session.events
+        if event.type == "tool/call"
+    ]
+    assert logged == ["need the echo", None, None, None]

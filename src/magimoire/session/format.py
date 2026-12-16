@@ -480,7 +480,9 @@ RELEASED_V0_EVENT_DISPOSITIONS: dict[str, _PayloadDisposition] = {
     "tool-workflow/agent-start": _disp(["runId", "seq", "label", "childId"], ["phase"]),
     "tool-workflow/run-end": _disp(["runId", "stopReason"]),
     "tool-workflow/run-start": _disp(["runId", "name"]),
-    "tool/call": _disp(["turn", "step", "callId", "name", "arguments"]),
+    "tool/call": _disp(
+        ["turn", "step", "callId", "name", "arguments"], ["toolUseReason"]
+    ),
     "tool/code-dispatch": _disp(
         [
             "rootCallId",

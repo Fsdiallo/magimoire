@@ -102,7 +102,11 @@ async def test_job_kill(tmp_path: Path) -> None:
     job_id = await _start_job(ctx)
 
     result = await ctx.tools.execute(
-        ToolCallData(call_id="j4", name="job_kill", arguments={"job_id": job_id}),
+        ToolCallData(
+            call_id="j4",
+            name="job_kill",
+            arguments={"job_id": job_id, "job_kill_reason": "no longer needed"},
+        ),
         signal=AbortSignal(),
     )
     assert result.is_error is False
